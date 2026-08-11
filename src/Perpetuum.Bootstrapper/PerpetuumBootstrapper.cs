@@ -20,6 +20,7 @@ using Perpetuum.IO;
 using Perpetuum.Items;
 using Perpetuum.Items.Templates;
 using Perpetuum.Log;
+using Perpetuum.Services.Actions;
 using Perpetuum.Services.Channels.ChatCommands;
 using Perpetuum.Services.Daytime;
 using Perpetuum.Services.EventServices;
@@ -493,6 +494,10 @@ namespace Perpetuum.Bootstrapper
 
         private void InitRelayManager()
         {
+            _ = _builder.RegisterType<GameActionAudit>().As<IGameActionAudit>().SingleInstance();
+            _ = _builder.RegisterType<UndockActionService>().As<IUndockActionService>();
+            _ = _builder.RegisterType<RelocateItemsActionService>().As<IRelocateItemsActionService>();
+
             _ = _builder.RegisterType<MarketHelper>().SingleInstance();
             _ = _builder.RegisterType<MarketHandler>().SingleInstance();
 
