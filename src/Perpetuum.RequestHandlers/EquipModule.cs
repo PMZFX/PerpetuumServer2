@@ -1,65 +1,37 @@
-using Perpetuum.Containers;
-using Perpetuum.Data;
-using Perpetuum.EntityFramework;
+using System.Collections.Generic;
 using Perpetuum.Host.Requests;
-using Perpetuum.Items;
-using Perpetuum.Modules;
 using Perpetuum.Robots;
-using System.Transactions;
+using Perpetuum.Services.Actions;
 
 namespace Perpetuum.RequestHandlers
 {
     public class EquipModule : IRequestHandler
     {
-        private readonly IEntityRepository _entityRepository;
-        private readonly RobotHelper _robotHelper;
+        private readonly IRobotFittingActionService _fitting;
 
-        public EquipModule(IEntityRepository entityRepository, RobotHelper robotHelper)
+        public EquipModule(IRobotFittingActionService fitting)
         {
-            _entityRepository = entityRepository;
-            _robotHelper = robotHelper;
+            _fitting = fitting;
         }
 
         public void HandleRequest(IRequest request)
         {
-            using (TransactionScope scope = Db.CreateTransaction())
+            var action = new EquipModuleAction(
+                request.Data.GetOrDefault<long>(k.containerEID),
+                request.Data.GetOrDefault<long>(k.robotEID),
+                request.Data.GetOrDefault<long>(k.moduleEID),
+                request.Data.GetOrDefault<string>(k.robotComponent).ToEnum<RobotComponentType>(),
+                request.Data.GetOrDefault<int>(k.slot));
+            RobotFittingResult fittingResult = _fitting.Equip(
+                new GameActionContext(request.Session.Character, GameActionSource.Client),
+                action);
+
+            var result = new Dictionary<string, object>
             {
-                Accounting.Characters.Character character = request.Session.Character;
-                character.IsDocked.ThrowIfFalse(ErrorCodes.CharacterHasToBeDocked);
-
-                long containerEid = request.Data.GetOrDefault<long>(k.containerEID);
-                Container container = Container.GetWithItems(containerEid, character).ThrowIfNull(ErrorCodes.ContainerNotFound);
-                container.ThrowIfType<VolumeWrapperContainer>(ErrorCodes.AccessDenied);
-
-                long robotEid = request.Data.GetOrDefault<long>(k.robotEID);
-                Robot robot = _robotHelper.LoadRobotOrThrow(robotEid);
-                robot.IsSingleAndUnpacked.ThrowIfFalse(ErrorCodes.RobotMustbeSingleAndNonRepacked);
-                robot.Initialize(character);
-
-                int slot = request.Data.GetOrDefault<int>(k.slot);
-                RobotComponentType componentType = request.Data.GetOrDefault<string>(k.robotComponent).ToEnum<RobotComponentType>();
-                RobotComponent component = robot.GetRobotComponentOrThrow(componentType);
-                component.MakeSlotFree(slot, container);
-                long moduleEid = request.Data.GetOrDefault<long>(k.moduleEID);
-                Module module = (Module)container.GetItemOrThrow(moduleEid).Unstack(1);
-                component.EquipModuleOrThrow(module, slot, robot.Definition);
-
-                robot.Initialize(character);
-                robot.Save();
-                container.Save();
-
-                Transaction.Current.OnCompleted(completed =>
-                {
-                    Dictionary<string, object> result = new Dictionary<string, object>
-                    {
-                        {k.robot, robot.ToDictionary()},
-                        {k.container, container.ToDictionary()}
-                    };
-                    Message.Builder.FromRequest(request).WithData(result).WrapToResult().Send();
-                });
-
-                scope.Complete();
-            }
+                {k.robot, fittingResult.Robot.ToDictionary()},
+                {k.container, fittingResult.Container.ToDictionary()}
+            };
+            Message.Builder.FromRequest(request).WithData(result).WrapToResult().Send();
         }
     }
 }
