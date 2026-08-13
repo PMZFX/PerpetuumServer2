@@ -447,6 +447,11 @@ namespace Perpetuum.Services.MissionEngine.MissionTargets
             ResetMyDictionary();
         }
 
+        /// <summary>
+        /// Localization key for the player-facing objective instruction.
+        /// </summary>
+        public string DescriptionToken => _description;
+
         public MissionTarget GetClone()
         {
             return this.Clone();

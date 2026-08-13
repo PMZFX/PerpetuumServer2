@@ -4,7 +4,9 @@ using Microsoft.Data.SqlClient;
 using Newtonsoft.Json;
 using Perpetuum.Accounting;
 using Perpetuum.Accounting.Characters;
+using Perpetuum.Bootstrapper.Mentoring;
 using Perpetuum.Bootstrapper.Modules;
+using Perpetuum.Bootstrapper.Onboarding;
 using Perpetuum.Common;
 using Perpetuum.Common.Loggers.Transaction;
 using Perpetuum.Data;
@@ -361,6 +363,8 @@ namespace Perpetuum.Bootstrapper
             _builder.RegisterModule(new TerrainsModule());
             _builder.RegisterModule(new NpcsModule());
             _builder.RegisterModule(new ChannelTypesModule());
+            _builder.RegisterMentoring();
+            _builder.RegisterOnboarding();
             _builder.RegisterModule(new MtProductsModule());
             _builder.RegisterModule(new RiftsModule());
             _builder.RegisterModule(new RelicsModule());

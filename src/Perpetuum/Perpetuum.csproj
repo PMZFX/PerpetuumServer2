@@ -34,4 +34,8 @@
     <ProjectReference Include="..\Perpetuum.ExportedTypes\Perpetuum.ExportedTypes.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <EmbeddedResource Include="Services/Mentoring/Knowledge/Documents/*.mentor.md" />
+  </ItemGroup>
+
 </Project>
