@@ -59,6 +59,7 @@ namespace Perpetuum.Services.Onboarding
             string message = SelectMessage(
                 progress.MissionName,
                 progress.TargetType,
+                progress.TargetOrder,
                 progress.TargetCompleted,
                 progress.MissionCompleted);
 
@@ -80,6 +81,7 @@ namespace Perpetuum.Services.Onboarding
         public static string SelectMessage(
             string missionName,
             MissionTargetType targetType,
+            int targetOrder,
             bool targetCompleted,
             bool missionCompleted)
         {
@@ -104,14 +106,15 @@ namespace Perpetuum.Services.Onboarding
                 switch (targetType)
                 {
                     case MissionTargetType.reach_position:
-                        return "You are at the pickup. Double-click Item Supply once to approach it, " +
-                               "then again when you are in range to activate it. Stop moving and wait " +
-                               "for the SynSec container to finish loading into cargo.";
+                        return "You are at the pickup. A distant double-click may only bring the Arkhe " +
+                               "into range. Once it stops, double-click Item Supply again to activate " +
+                               "it; the SynSec container loads into Cargo automatically.";
 
                     case MissionTargetType.use_itemsupply:
-                        return "Cargo confirmed. Follow objective C to Item Delivery. Double-click it " +
-                               "to approach, open it when you are in range, then drag the SynSec " +
-                               "container from your robot cargo into Submit items.";
+                        return "Cargo confirmed. Follow objective C to Item Delivery. A distant " +
+                               "double-click may only move the Arkhe; when it stops, double-click Item " +
+                               "Delivery again. Open Robot Cargo, then drag the SynSec container into " +
+                               "Submit items.";
 
                     default:
                         return null;
@@ -128,22 +131,48 @@ namespace Perpetuum.Services.Onboarding
 
             if (missionCompleted)
             {
-                return "Training Scarab destroyed. Target Acquisition is complete and its 15,000 " +
+                if (targetType == MissionTargetType.kill_definition)
+                {
+                    return "Range target destroyed. This earlier Target Acquisition run is complete " +
+                           "and its 15,000 NIC reward has been issued. New runs also finish with a " +
+                           "return to the training terminal.";
+                }
+
+                return "Returned to the training terminal. Target Acquisition is complete and its 15,000 " +
                        "NIC reward has been issued. You now have the essential combat loop: select, " +
                        "lock, then activate the appropriate module.";
             }
 
-            switch (targetType)
+            switch (targetOrder)
             {
-                case MissionTargetType.reach_position:
-                    return "You are at the shooting range. Select one of the training Scarabs, then " +
-                           "press R to establish it as your primary locked target. Wait for the lock " +
+                case 0 when targetType == MissionTargetType.reach_position:
+                    return "Shortcut reached. Double-click the teleporter again now that your Arkhe " +
+                           "has stopped, then choose its Shooting Range destination. Walking there " +
+                           "works too, but only this outbound channel completes the current step.";
+
+                case 1 when targetType == MissionTargetType.teleport:
+                    return "Correct outbound channel confirmed. The local teleport takes a few " +
+                           "seconds; after arrival, move into the shooting-range marker.";
+
+                case 2 when targetType == MissionTargetType.reach_position:
+                    return "You are at the shooting range. Select a nearby training Drone, then press " +
+                           "R to establish it as your primary locked target. Wait for the lock " +
                            "to finish before activating a weapon.";
 
-                case MissionTargetType.lock_unit:
-                    return "Primary lock confirmed. Activate the fitted autocannon to destroy that " +
-                           "training Scarab. If it does not fire, check that the target is still " +
+                case 3 when targetType == MissionTargetType.lock_unit:
+                case 1 when targetType == MissionTargetType.lock_unit:
+                    return "Primary lock confirmed. Press Space to activate all fitted weapons at " +
+                           "once, or click the autocannon module to toggle it individually. If it " +
+                           "does not fire, check that the target is still " +
                            "locked and that the weapon is loaded and in range.";
+
+                case 4 when targetType == MissionTargetType.kill_definition:
+                    return "Target destroyed. Approach its loot container, open it, and transfer the " +
+                           "small projectile ammunition into Cargo.";
+
+                case 5 when targetType == MissionTargetType.loot_item:
+                    return "Ammunition recovered. Return to the training terminal to report in. Any " +
+                           "route is valid; the assignment does not require a particular return channel.";
 
                 default:
                     return null;

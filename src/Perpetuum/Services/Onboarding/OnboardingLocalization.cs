@@ -14,30 +14,66 @@ namespace Perpetuum.Services.Onboarding
             new Dictionary<string, string>
             {
                 {
+                    "mission_tutorialchecklist_transport_desc",
+                    "Start of shift: minimize the completed Rookie Checklist, then keep " +
+                    "Assignments and Mentor available. After deploying, use Landmarks to follow " +
+                    "objective A. Item Supply loads the package automatically; Item Delivery " +
+                    "requires dragging it from Robot Cargo into Submit items."
+                },
+                {
+                    "mission_sfc_transport_reach",
+                    "After deploying, open Landmarks and double-click objective A to travel to the pickup."
+                },
+                {
+                    "mission_sfc_transport_supply",
+                    "Approach Item Supply. When the Arkhe stops, double-click Item Supply again; it loads the SynSec container into Cargo automatically."
+                },
+                {
+                    "mission_sfc_transport_submit",
+                    "Approach Item Delivery. When the Arkhe stops, double-click it again, open Robot Cargo, and drag the SynSec container into Submit items."
+                },
+                {
                     "mission_sfc_target_acquisition_title",
                     "Target Acquisition"
                 },
                 {
                     "mission_sfc_target_acquisition_description",
-                    "Range control needs one training Scarab removed. Travel to the marked " +
-                    "shooting range, establish a primary target lock, and destroy it with your " +
-                    "Arkhe's autocannon. The Mentor channel can help if any control is unclear."
+                    "Report to the nearby teleporter and take its Shooting Range channel. Walking " +
+                    "to the range is possible, but the teleporter is faster. At the range, lock and " +
+                    "destroy a training Drone, recover ammunition from its loot " +
+                    "container, then return to the training terminal."
                 },
                 {
                     "mission_sfc_target_acquisition_success",
-                    "Target confirmed destroyed. Range-control certification complete."
+                    "Report accepted. Range-control certification complete."
                 },
                 {
                     "mission_sfc_target_acquisition_reach",
-                    "Travel to the marked shooting range."
+                    "Go to the nearby teleporter. On arrival, double-click it again and choose Shooting Range. Walking also works."
+                },
+                {
+                    "mission_sfc_target_acquisition_teleport",
+                    "Use this teleporter's Shooting Range channel."
+                },
+                {
+                    "mission_sfc_target_acquisition_arrive",
+                    "Move into the shooting-range marker."
                 },
                 {
                     "mission_sfc_target_acquisition_lock",
-                    "Select a training Scarab and establish a primary target lock (default: R)."
+                    "Select a nearby training Drone and establish a primary lock (default: R)."
                 },
                 {
                     "mission_sfc_target_acquisition_destroy",
-                    "Activate your fitted autocannon and destroy the locked training Scarab."
+                    "Press Space to activate all fitted weapons, or click the autocannon module, and destroy the locked target."
+                },
+                {
+                    "mission_sfc_target_acquisition_loot",
+                    "Go to the wreck marker, open the Drone's loot container, and transfer its small projectile ammunition to Cargo."
+                },
+                {
+                    "mission_sfc_target_acquisition_return",
+                    "Return to the training terminal. Walking or teleporting back both count."
                 }
             };
 

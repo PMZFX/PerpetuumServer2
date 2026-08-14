@@ -461,6 +461,7 @@ namespace Perpetuum.Services.MissionEngine.MissionProcessorObjects
                 missionInProgress.missionGuid,
                 missionInProgress.myMission.Name,
                 missionTargetInProgress.TargetType,
+                missionTargetInProgress.TargetOrder,
                 missionTargetInProgress.completed,
                 missionInProgress.IsMissionFinished);
 

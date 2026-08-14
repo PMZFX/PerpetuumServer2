@@ -17,6 +17,9 @@ namespace Perpetuum.Tests.Services.Onboarding
                 FieldCertificationMissionContract.TrainingZoneId,
                 15000,
                 ExpectedTargets(),
+                CombatCertificationMissionContract.OutboundShootingRangeChannel,
+                ExpectedPresences(),
+                CombatCertificationMissionContract.ShootingRangeLootDefinition,
                 out string reason);
 
             Assert.True(valid);
@@ -38,6 +41,9 @@ namespace Perpetuum.Tests.Services.Onboarding
                 zoneId,
                 reward,
                 ExpectedTargets(),
+                CombatCertificationMissionContract.OutboundShootingRangeChannel,
+                ExpectedPresences(),
+                CombatCertificationMissionContract.ShootingRangeLootDefinition,
                 out string reason);
 
             Assert.False(valid);
@@ -56,10 +62,66 @@ namespace Perpetuum.Tests.Services.Onboarding
                     MissionTargetType.reach_position,
                     MissionTargetType.kill_definition
                 },
+                CombatCertificationMissionContract.OutboundShootingRangeChannel,
+                ExpectedPresences(),
+                CombatCertificationMissionContract.ShootingRangeLootDefinition,
                 out string reason);
 
             Assert.False(valid);
             Assert.Equal("objective_sequence_mismatch", reason);
+        }
+
+        [Fact]
+        public void RejectsWrongOutboundTeleportChannel()
+        {
+            bool valid = _contract.TryValidate(
+                CombatCertificationMissionContract.MissionName,
+                FieldCertificationMissionContract.TrainingZoneId,
+                15000,
+                ExpectedTargets(),
+                329,
+                ExpectedPresences(),
+                CombatCertificationMissionContract.ShootingRangeLootDefinition,
+                out string reason);
+
+            Assert.False(valid);
+            Assert.Equal("teleport_channel_mismatch", reason);
+        }
+
+        [Theory]
+        [InlineData(1560, 1567)]
+        [InlineData(0, 1560)]
+        public void RejectsWrongPersistentTargetPresence(int lockPresence, int killPresence)
+        {
+            bool valid = _contract.TryValidate(
+                CombatCertificationMissionContract.MissionName,
+                FieldCertificationMissionContract.TrainingZoneId,
+                15000,
+                ExpectedTargets(),
+                CombatCertificationMissionContract.OutboundShootingRangeChannel,
+                new[] { lockPresence, killPresence },
+                CombatCertificationMissionContract.ShootingRangeLootDefinition,
+                out string reason);
+
+            Assert.False(valid);
+            Assert.Equal("shooting_range_presence_mismatch", reason);
+        }
+
+        [Fact]
+        public void RejectsWrongGuaranteedLootDefinition()
+        {
+            bool valid = _contract.TryValidate(
+                CombatCertificationMissionContract.MissionName,
+                FieldCertificationMissionContract.TrainingZoneId,
+                15000,
+                ExpectedTargets(),
+                CombatCertificationMissionContract.OutboundShootingRangeChannel,
+                ExpectedPresences(),
+                3271,
+                out string reason);
+
+            Assert.False(valid);
+            Assert.Equal("shooting_range_loot_mismatch", reason);
         }
 
         private static MissionTargetType[] ExpectedTargets()
@@ -67,8 +129,21 @@ namespace Perpetuum.Tests.Services.Onboarding
             return new[]
             {
                 MissionTargetType.reach_position,
+                MissionTargetType.teleport,
+                MissionTargetType.reach_position,
                 MissionTargetType.lock_unit,
-                MissionTargetType.kill_definition
+                MissionTargetType.kill_definition,
+                MissionTargetType.loot_item,
+                MissionTargetType.reach_position
+            };
+        }
+
+        private static int[] ExpectedPresences()
+        {
+            return new[]
+            {
+                CombatCertificationMissionContract.ShootingRangePresenceId,
+                CombatCertificationMissionContract.ShootingRangePresenceId
             };
         }
     }

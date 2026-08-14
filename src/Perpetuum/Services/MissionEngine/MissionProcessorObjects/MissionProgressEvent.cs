@@ -14,6 +14,7 @@ namespace Perpetuum.Services.MissionEngine.MissionProcessorObjects
             Guid missionGuid,
             string missionName,
             MissionTargetType targetType,
+            int targetOrder,
             bool targetCompleted,
             bool missionCompleted)
         {
@@ -22,6 +23,7 @@ namespace Perpetuum.Services.MissionEngine.MissionProcessorObjects
             MissionGuid = missionGuid;
             MissionName = missionName;
             TargetType = targetType;
+            TargetOrder = targetOrder;
             TargetCompleted = targetCompleted;
             MissionCompleted = missionCompleted;
         }
@@ -31,6 +33,7 @@ namespace Perpetuum.Services.MissionEngine.MissionProcessorObjects
         public Guid MissionGuid { get; }
         public string MissionName { get; }
         public MissionTargetType TargetType { get; }
+        public int TargetOrder { get; }
         public bool TargetCompleted { get; }
         public bool MissionCompleted { get; }
     }

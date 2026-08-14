@@ -284,13 +284,16 @@ namespace Perpetuum.Services.MissionEngine.MissionTargets
             if (MyZoneMissionInProgress.missionGuid != npcMissionGuid)
             {
                 // Quantity-only targets refer to dynamically spawned mission NPCs and must keep
-                // strict GUID ownership. Configured targets may deliberately point at persistent
-                // world NPCs by definition and position, just like configured kill targets do.
+                // strict GUID ownership. Configured targets may deliberately point at a bounded
+                // persistent-world presence containing more than one accepted NPC definition.
                 if (MyTarget.useQuantityOnly ||
-                    !IsConfiguredNpcMatch(
+                    !ConfiguredNpcTargetMatcher.IsMatch(
                         MyTarget.ValidDefinitionSet,
                         MyTarget.Definition,
+                        MyTarget.ValidPresenceSet,
+                        MyTarget.NpcPresenceId,
                         npc.Definition,
+                        GetPresenceId(npc),
                         IsZoneOrPositionValid(e.LockedPosition.ToPosition())))
                 {
                     return false;
@@ -315,9 +318,19 @@ namespace Perpetuum.Services.MissionEngine.MissionTargets
             int npcDefinition,
             bool positionMatches)
         {
-            return hasDefinition &&
-                   targetDefinition == npcDefinition &&
-                   positionMatches;
+            return ConfiguredNpcTargetMatcher.IsMatch(
+                hasDefinition,
+                targetDefinition,
+                false,
+                0,
+                npcDefinition,
+                0,
+                positionMatches);
+        }
+
+        private static int GetPresenceId(Npc npc)
+        {
+            return (npc.Group as Presence)?.Configuration.ID ?? 0;
         }
 
         protected override void OnHandleMissionEvent(LockUnitEventInfo e)
@@ -399,8 +412,6 @@ namespace Perpetuum.Services.MissionEngine.MissionTargets
 
         protected override bool CanHandleMissionEvent(KillEventInfo e)
         {
-            var definitionKilled = e.KilledNpc.Definition;
-
             //quantity only mode, the new shit
             if (MyTarget.useQuantityOnly)
             {
@@ -411,12 +422,19 @@ namespace Perpetuum.Services.MissionEngine.MissionTargets
                 return true;
             }
 
-            //definition mode - oldschool
-            if (MyTarget.Definition != definitionKilled)
+            var npc = e.KilledNpc;
+            int presenceId = (npc.Group as Presence)?.Configuration.ID ?? 0;
+            if (!ConfiguredNpcTargetMatcher.IsMatch(
+                    MyTarget.ValidDefinitionSet,
+                    MyTarget.Definition,
+                    MyTarget.ValidPresenceSet,
+                    MyTarget.NpcPresenceId,
+                    npc.Definition,
+                    presenceId,
+                    IsZoneOrPositionValid(e.KillPoint.ToPosition())))
+            {
                 return false;
-
-            if (!IsZoneOrPositionValid(e.KillPoint.ToPosition()))
-                return false;
+            }
 
             Log("kill target progressed " + this);
 

@@ -126,7 +126,7 @@ entry experience while preserving the minimum stock-client bootstrap:
 The closed client still opens its Rookie Checklist panel for a real training character in the
 virtual training zone. No separate persisted "window open" setting exists: the panel is client
 behavior tied to training identity. The compatibility state renders every legacy task complete and
-unlocks the normal controls, so the player can close this cosmetic panel and use the server-owned
+unlocks the normal controls, so the player can minimize this cosmetic panel and use the server-owned
 assignment. Spoofing race or school values merely to suppress the panel is intentionally avoided
 because those values affect faction-sensitive client behavior.
 
@@ -141,17 +141,44 @@ the same virtual training zone. Overlay `006_syndicate_field_certification_comba
 
 - leaves migration 005 untouched and changes no schema;
 - chains the new unique assignment from successful Transport Training completion;
-- verifies that the stock zone-45 training hub and persistent training Scarab flock exist before
-  changing content;
-- teaches reach-position, primary target locking, and a single verified kill in that order; and
+- verifies the Server2 zone-45 training hub, shooting-range teleport channel, and complete
+  persistent range presence before changing content;
+- teaches the nearby outbound teleporter, verifies its exact server-reported channel, establishes
+  arrival, teaches primary target locking and weapon activation, verifies a single kill and loot
+  transfer, and finishes by returning to the training terminal; and
 - grants 15,000 NIC from server-verified mission completion.
 
-The configured `lock_unit` engine path now supports persistent NPC definitions and bounded target
-positions, matching the established configured-kill semantics. Quantity-only lock targets retain
-strict mission-GUID ownership for dynamically spawned NPCs. The certification deliberately uses
-the persistent shooting-range Scarabs so an active assignment remains recoverable across server
-restarts. Server-owned localization tokens are added to the sign-in custom dictionary in memory;
-neither packaged client resources nor mounted runtime configuration are edited.
+Configured `lock_unit` and `kill_definition` targets now share a persistent-world matcher. A target
+may identify one NPC definition as before, or use an existing NPC presence as a reusable allowlist;
+either form remains bounded by the authored zone and position. Quantity-only targets retain strict
+mission-GUID ownership for dynamically spawned NPCs. The certification uses Server2 shooting-range
+presence 1560, whose audited enabled members are the dummy decoy and training Scarab, so either
+obvious range target counts while nearby NPCs from another presence do not. The mission remains
+recoverable across server restarts. Each of the two range flocks has a scoped, guaranteed
+five-round small-projectile-ammunition drop, and the bounded `loot_item` objective advances only
+when the player transfers that ammunition from the wreck into Cargo. Server-owned localization
+tokens are added to the sign-in
+custom dictionary in memory; neither packaged client resources nor mounted runtime configuration
+are edited.
+
+The stock client does not expose authoritative panel-open state to the server. The persisted fresh
+client settings contain the completed compatibility trigger map and visited zones, but no window
+layout; the protocol has no individual panel-open command or request. Consequently, panel opens
+are not mission objectives. Fresh-client observation confirms Rookie Checklist opens completed,
+Assignments and Landmarks start closed, Corporation is the focused chat tab, and Mentor is present
+but unfocused. The server cannot directly open/focus/minimize those elements. It now replays the
+stock `ZoneMissionNew` notification missed by pre-login enrollment and sends a targeted, nonmodal
+**Start of shift** notice. After the server observes deployment into zone 45, a second notice names
+the upper-right **Terrain Windows** menu and directs the player to open Landmarks and Assignments;
+the persistent Mentor briefing repeats the instructions. The stock red click target belongs to the
+client's obsolete Rookie Checklist triggers and cannot be placed through a supported server
+command, so those triggers remain complete and all ordinary controls remain immediately available.
+
+Overlay `007_onboarding_interaction_guidance.sql` leaves migration 005 untouched and gives each
+Transport objective a unique localization token. Its visible text explicitly explains that a
+distant double-click may only move the Arkhe, that Item Supply must be double-clicked again after
+arrival and loads Cargo automatically, and that Item Delivery must be reopened before dragging the
+SynSec container from Robot Cargo into Submit items.
 
 If either replacement mission is missing or its location, reward, or objectives change, its
 presentation/enrollment contract fails closed. Graduation and optional activity certifications

@@ -12,12 +12,19 @@ namespace Perpetuum.Services.Onboarding
     public sealed class CombatCertificationMissionContract
     {
         public const string MissionName = "mission_syndicate_field_certification_combat";
+        public const int OutboundShootingRangeChannel = 328;
+        public const int ShootingRangePresenceId = 1560;
+        public const int ShootingRangeLootDefinition = 259;
 
         private static readonly MissionTargetType[] ExpectedTargets =
         {
             MissionTargetType.reach_position,
+            MissionTargetType.teleport,
+            MissionTargetType.reach_position,
             MissionTargetType.lock_unit,
-            MissionTargetType.kill_definition
+            MissionTargetType.kill_definition,
+            MissionTargetType.loot_item,
+            MissionTargetType.reach_position
         };
 
         public bool TryValidate(
@@ -25,6 +32,9 @@ namespace Perpetuum.Services.Onboarding
             int zoneId,
             double rewardFee,
             IReadOnlyList<MissionTargetType> targets,
+            int? outboundTeleportChannel,
+            IReadOnlyList<int> persistentTargetPresenceIds,
+            int? lootDefinition,
             out string failureReason)
         {
             if (!string.Equals(missionName, MissionName, StringComparison.Ordinal))
@@ -48,6 +58,26 @@ namespace Perpetuum.Services.Onboarding
             if (targets == null || !targets.SequenceEqual(ExpectedTargets))
             {
                 failureReason = "objective_sequence_mismatch";
+                return false;
+            }
+
+            if (outboundTeleportChannel != OutboundShootingRangeChannel)
+            {
+                failureReason = "teleport_channel_mismatch";
+                return false;
+            }
+
+            if (persistentTargetPresenceIds == null ||
+                persistentTargetPresenceIds.Count != 2 ||
+                persistentTargetPresenceIds.Any(id => id != ShootingRangePresenceId))
+            {
+                failureReason = "shooting_range_presence_mismatch";
+                return false;
+            }
+
+            if (lootDefinition != ShootingRangeLootDefinition)
+            {
+                failureReason = "shooting_range_loot_mismatch";
                 return false;
             }
 

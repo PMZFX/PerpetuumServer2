@@ -20,6 +20,7 @@ namespace Perpetuum.Tests.Services.Onboarding
             Assert.True(triggers.Count >= 100);
             Assert.All(triggers.Values, value => Assert.Equal(1, value));
             Assert.Contains("trigger_deploy", triggers.Keys);
+            Assert.Contains("trigger_openlandmarks", triggers.Keys);
             Assert.Contains("trigger_openmissions", triggers.Keys);
             Assert.Contains("trigger_openrobotcargo", triggers.Keys);
             Assert.Contains("trigger_openfactory", triggers.Keys);
