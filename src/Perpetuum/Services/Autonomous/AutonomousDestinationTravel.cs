@@ -1,4 +1,5 @@
 using System;
+using Perpetuum.Log;
 using Perpetuum.Players;
 using Perpetuum.Services.Actions;
 using Perpetuum.Units.DockingBases;
@@ -46,6 +47,7 @@ namespace Perpetuum.Services.Autonomous
         private int _legCount;
         private int _legAttempt;
         private bool _directRouteAttempted;
+        private bool _usingDirectRoute;
         private double _bestTargetDistance = double.PositiveInfinity;
         private TimeSpan _objectiveStallElapsed;
 
@@ -81,6 +83,7 @@ namespace Perpetuum.Services.Autonomous
             _bestTargetDistance = double.PositiveInfinity;
             _objectiveStallElapsed = TimeSpan.Zero;
             _directRouteAttempted = false;
+            _usingDirectRoute = false;
             if (_target?.Zone == null)
             {
                 Status = AutonomousDestinationTravelStatus.BaseUnavailable;
@@ -130,6 +133,7 @@ namespace Perpetuum.Services.Autonomous
             _legCount = 0;
             _legAttempt = 0;
             _directRouteAttempted = false;
+            _usingDirectRoute = false;
             _bestTargetDistance = double.PositiveInfinity;
             _objectiveStallElapsed = TimeSpan.Zero;
             Status = AutonomousDestinationTravelStatus.Idle;
@@ -198,6 +202,7 @@ namespace Perpetuum.Services.Autonomous
                 _directRouteAttempted = true;
                 if (_navigation.TryStart(context, approach, _throttle))
                 {
+                    _usingDirectRoute = true;
                     Status = AutonomousDestinationTravelStatus.SurfaceTravel;
                     return true;
                 }
@@ -212,6 +217,7 @@ namespace Perpetuum.Services.Autonomous
                     _legAttempt++);
                 if (!_navigation.TryStart(context, candidate, _throttle))
                     continue;
+                _usingDirectRoute = false;
                 Status = AutonomousDestinationTravelStatus.SurfaceTravel;
                 return true;
             }
@@ -251,6 +257,12 @@ namespace Perpetuum.Services.Autonomous
                 _objectiveStallElapsed += elapsed;
                 if (_objectiveStallElapsed >= AutonomousPositionTravelPolicy.ObjectiveStallTimeout)
                 {
+                    Logger.Info($"[AUTONOMOUS_NAVIGATION] event=docking_objective_stalled" +
+                                $" actor={context.Actor.Id} zone={player.Zone.Id}" +
+                                $" position={player.CurrentPosition.ToDoubleString2D()}" +
+                                $" target={_target.CurrentPosition.ToDoubleString2D()}" +
+                                $" best_distance={_bestTargetDistance:F2}" +
+                                $" current_distance={targetDistance:F2} direct={_usingDirectRoute}");
                     _navigation.Stop(context);
                     Status = AutonomousDestinationTravelStatus.Blocked;
                     return;
@@ -264,6 +276,7 @@ namespace Perpetuum.Services.Autonomous
                 _legCount++;
                 _legAttempt = 0;
                 _directRouteAttempted = false;
+                _usingDirectRoute = false;
                 BeginSurfaceLeg(context);
             }
             else if (status == AutonomousNavigationStatus.Blocked ||
