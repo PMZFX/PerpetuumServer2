@@ -5,6 +5,7 @@ using Perpetuum.Modules;
 using Perpetuum.Players;
 using Perpetuum.Services.Actions;
 using Perpetuum.Units;
+using Perpetuum.Zones;
 using Perpetuum.Zones.Locking;
 using Perpetuum.Zones.Locking.Locks;
 

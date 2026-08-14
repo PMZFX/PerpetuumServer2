@@ -4,6 +4,7 @@ using System.Linq;
 using Perpetuum.Players;
 using Perpetuum.Services.Actions;
 using Perpetuum.Units;
+using Perpetuum.Zones;
 using Perpetuum.Zones.NpcSystem;
 
 namespace Perpetuum.Services.Autonomous
