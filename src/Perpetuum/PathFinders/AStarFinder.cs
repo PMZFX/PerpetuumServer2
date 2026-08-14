@@ -77,11 +77,16 @@ namespace Perpetuum.PathFinders
 
         protected readonly Heuristic _heuristic;
         protected readonly PathFinderNodePassableHandler _passableHandler;
+        private readonly bool _allowCornerCutting;
 
-        public AStarFinder(Heuristic heuristic,PathFinderNodePassableHandler passableHandler)
+        public AStarFinder(
+            Heuristic heuristic,
+            PathFinderNodePassableHandler passableHandler,
+            bool allowCornerCutting = true)
         {
             _heuristic = heuristic;
             _passableHandler = passableHandler;
+            _allowCornerCutting = allowCornerCutting;
             Weight = 10;
         }
 
@@ -156,6 +161,12 @@ namespace Perpetuum.PathFinders
                 var nx = node.Location.X + _n[i, 0];
                 var ny = node.Location.Y + _n[i, 1];
 
+                bool diagonal = nx != node.Location.X && ny != node.Location.Y;
+                if (diagonal && !_allowCornerCutting &&
+                    (!_passableHandler(nx, node.Location.Y) ||
+                     !_passableHandler(node.Location.X, ny)))
+                    continue;
+
                 if (_passableHandler(nx, ny))
                 {
                     yield return new Node(nx,ny);
@@ -186,4 +197,3 @@ namespace Perpetuum.PathFinders
         }
     }
 }
-    

@@ -43,5 +43,21 @@ namespace Perpetuum.Tests.Services.Autonomous
 
             Assert.Null(path);
         }
+
+        [Fact]
+        public void LocalPathDoesNotCutDiagonallyThroughBlockedCorners()
+        {
+            var start = new SKPointI(1, 1);
+            var end = new SKPointI(0, 2);
+
+            SKPointI[] path = AutonomousNavigationPathPolicy.FindLocalPath(
+                start,
+                end,
+                3,
+                3,
+                (x, y) => !(x == 0 && y == 1) && !(x == 1 && y == 2));
+
+            Assert.Null(path);
+        }
     }
 }

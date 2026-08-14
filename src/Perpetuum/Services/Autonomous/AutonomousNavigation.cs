@@ -62,8 +62,12 @@ namespace Perpetuum.Services.Autonomous
             int maxX = Math.Min(zoneWidth - 1, Math.Max(start.X, end.X) + SearchMargin);
             int maxY = Math.Min(zoneHeight - 1, Math.Max(start.Y, end.Y) + SearchMargin);
 
-            var finder = new AStarFinder(Heuristic.Chebyshev, (x, y) =>
-                x >= minX && x <= maxX && y >= minY && y <= maxY && isWalkable(x, y));
+            var finder = new AStarFinder(
+                Heuristic.Chebyshev,
+                (x, y) => x >= minX && x <= maxX &&
+                          y >= minY && y <= maxY &&
+                          isWalkable(x, y),
+                false);
             Point[] path = finder.FindPath(start, end);
             if (path != null && path.Length == 0 && start == end)
                 path = new[] { start };
