@@ -85,7 +85,7 @@ namespace Perpetuum.Services.Autonomous
     public sealed class AutonomousPathFollower
     {
         private const double WaypointTolerance = 0.4;
-        private const double DestinationTolerance = 0.75;
+        public const double DestinationTolerance = 0.75;
         private static readonly TimeSpan StuckAfter = TimeSpan.FromSeconds(3);
 
         private readonly Point[] _path;

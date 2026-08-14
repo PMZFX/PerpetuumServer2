@@ -59,6 +59,16 @@ namespace Perpetuum.Services.Autonomous
                    currentDistance <= bestDistance - MeaningfulProgressDistance;
         }
 
+        public static double GetApproachRange(double arrivalRange, double destinationTolerance)
+        {
+            if (double.IsNaN(arrivalRange) || double.IsInfinity(arrivalRange) || arrivalRange <= 0)
+                throw new ArgumentOutOfRangeException(nameof(arrivalRange));
+            if (double.IsNaN(destinationTolerance) || double.IsInfinity(destinationTolerance) ||
+                destinationTolerance < 0)
+                throw new ArgumentOutOfRangeException(nameof(destinationTolerance));
+            return Math.Max(0.25, arrivalRange - destinationTolerance);
+        }
+
         /// <summary>
         /// Selects the closest ordinary walkable cell center that is already
         /// inside an objective's interaction circle. The target itself may be
@@ -264,10 +274,13 @@ namespace Perpetuum.Services.Autonomous
                 return false;
             }
 
+            double approachRange = AutonomousPositionTravelPolicy.GetApproachRange(
+                _targetRange,
+                AutonomousPathFollower.DestinationTolerance);
             Position approach = AutonomousPositionTravelPolicy.FindWalkableApproach(
                                     player.CurrentPosition,
                                     TargetPosition,
-                                    _targetRange,
+                                    approachRange,
                                     player.IsWalkable) ??
                                 AutonomousWorldTravelLegPolicy.GetApproachPosition(
                                     player.CurrentPosition,

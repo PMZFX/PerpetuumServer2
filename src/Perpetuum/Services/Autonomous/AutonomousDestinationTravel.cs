@@ -188,10 +188,13 @@ namespace Perpetuum.Services.Autonomous
             }
 
             double range = Math.Max(0.75, _target.DockingRange * 0.8);
+            double approachRange = AutonomousPositionTravelPolicy.GetApproachRange(
+                range,
+                AutonomousPathFollower.DestinationTolerance);
             Position approach = AutonomousPositionTravelPolicy.FindWalkableApproach(
                                     player.CurrentPosition,
                                     _target.CurrentPosition,
-                                    range,
+                                    approachRange,
                                     player.IsWalkable) ??
                                 AutonomousWorldTravelLegPolicy.GetApproachPosition(
                                     player.CurrentPosition,

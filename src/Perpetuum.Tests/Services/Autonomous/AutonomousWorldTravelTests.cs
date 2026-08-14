@@ -227,5 +227,21 @@ namespace Perpetuum.Tests.Services.Autonomous
                 target,
                 2.4));
         }
+
+        [Fact]
+        public void PositionTravelApproachIncludesTheNormalDestinationTolerance()
+        {
+            double approachRange = AutonomousPositionTravelPolicy.GetApproachRange(
+                2.4,
+                AutonomousPathFollower.DestinationTolerance);
+
+            Assert.Equal(1.65, approachRange, 6);
+            Position? approach = AutonomousPositionTravelPolicy.FindWalkableApproach(
+                new Position(810.5, 948.5),
+                new Position(800.5, 948.5),
+                approachRange,
+                (x, y) => true);
+            Assert.Equal(new Position(801.5, 948.5), approach);
+        }
     }
 }
