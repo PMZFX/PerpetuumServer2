@@ -33,6 +33,9 @@ namespace Perpetuum.Services.Autonomous
 
     public static class AutonomousPositionTravelPolicy
     {
+        public const double MeaningfulProgressDistance = 0.25;
+        public static readonly TimeSpan ObjectiveStallTimeout = TimeSpan.FromSeconds(30);
+
         public static bool HasArrived(
             int currentZoneId,
             Position currentPosition,
@@ -44,6 +47,15 @@ namespace Perpetuum.Services.Autonomous
                 throw new ArgumentOutOfRangeException(nameof(arrivalRange));
             return currentZoneId == targetZoneId &&
                    currentPosition.TotalDistance2D(targetPosition) <= arrivalRange;
+        }
+
+        public static bool HasMeaningfulProgress(double bestDistance, double currentDistance)
+        {
+            if (double.IsNaN(bestDistance) || double.IsNaN(currentDistance) ||
+                bestDistance < 0 || currentDistance < 0)
+                throw new ArgumentOutOfRangeException();
+            return double.IsPositiveInfinity(bestDistance) ||
+                   currentDistance <= bestDistance - MeaningfulProgressDistance;
         }
     }
 
@@ -63,6 +75,8 @@ namespace Perpetuum.Services.Autonomous
         private double _throttle;
         private int _legCount;
         private int _legAttempt;
+        private double _bestTargetDistance = double.PositiveInfinity;
+        private TimeSpan _objectiveStallElapsed;
 
         public AutonomousPositionTravelService(
             IAutonomousWorldTravelService worldTravel,
@@ -98,6 +112,8 @@ namespace Perpetuum.Services.Autonomous
             TargetPosition = targetPosition;
             _targetRange = Math.Max(0.75, targetRange * 0.8);
             _throttle = throttle;
+            _bestTargetDistance = double.PositiveInfinity;
+            _objectiveStallElapsed = TimeSpan.Zero;
 
             Player player = context.Actor.GetPlayerRobotFromZone();
             if (player?.Zone == null)
@@ -133,6 +149,8 @@ namespace Perpetuum.Services.Autonomous
             _targetRange = 0;
             _legCount = 0;
             _legAttempt = 0;
+            _bestTargetDistance = double.PositiveInfinity;
+            _objectiveStallElapsed = TimeSpan.Zero;
             Status = AutonomousPositionTravelStatus.Idle;
         }
 
@@ -228,6 +246,25 @@ namespace Perpetuum.Services.Autonomous
                 _navigation.Stop(context);
                 Status = AutonomousPositionTravelStatus.Arrived;
                 return;
+            }
+
+            double targetDistance = player.CurrentPosition.TotalDistance2D(TargetPosition);
+            if (AutonomousPositionTravelPolicy.HasMeaningfulProgress(
+                    _bestTargetDistance,
+                    targetDistance))
+            {
+                _bestTargetDistance = targetDistance;
+                _objectiveStallElapsed = TimeSpan.Zero;
+            }
+            else
+            {
+                _objectiveStallElapsed += elapsed;
+                if (_objectiveStallElapsed >= AutonomousPositionTravelPolicy.ObjectiveStallTimeout)
+                {
+                    _navigation.Stop(context);
+                    Status = AutonomousPositionTravelStatus.Blocked;
+                    return;
+                }
             }
 
             AutonomousNavigationStatus status = _navigation.Update(context, elapsed);

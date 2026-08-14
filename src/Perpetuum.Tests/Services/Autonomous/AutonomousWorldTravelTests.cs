@@ -153,5 +153,19 @@ namespace Perpetuum.Tests.Services.Autonomous
                 target,
                 2.4));
         }
+
+        [Fact]
+        public void PositionTravelRequiresObjectiveProgressAcrossDetourLegs()
+        {
+            Assert.True(AutonomousPositionTravelPolicy.HasMeaningfulProgress(
+                double.PositiveInfinity,
+                100));
+            Assert.True(AutonomousPositionTravelPolicy.HasMeaningfulProgress(100, 99.75));
+            Assert.False(AutonomousPositionTravelPolicy.HasMeaningfulProgress(100, 99.76));
+            Assert.False(AutonomousPositionTravelPolicy.HasMeaningfulProgress(100, 105));
+            Assert.Equal(
+                TimeSpan.FromSeconds(30),
+                AutonomousPositionTravelPolicy.ObjectiveStallTimeout);
+        }
     }
 }
