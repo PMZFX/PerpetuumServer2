@@ -1,6 +1,6 @@
 <Project>
   <Target Name="GenerateCodeGraph" BeforeTargets="Build"
-          Condition="'$(MSBuildProjectName)' == 'Perpetuum.Server'">
+          Condition="'$(MSBuildProjectName)' == 'Perpetuum.Server' and '$(SkipCodeGraph)' != 'true'">
     <Exec Command="dotnet tool run graphify run &quot;$(MSBuildThisFileDirectory)src&quot; -o &quot;$(MSBuildThisFileDirectory)docs\graph&quot; -f json,report"
           ContinueOnError="true"
           WorkingDirectory="$(MSBuildThisFileDirectory)" />

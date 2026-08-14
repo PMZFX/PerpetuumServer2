@@ -1,0 +1,11 @@
+.git
+.github
+.vs
+**/bin
+**/obj
+docs
+src/Perpetuum.AdminTool
+src/Perpetuum.AdminToolInstaller
+src/Perpetuum.ServerService2
+src/Perpetuum.ServerService2Installer
+*.log

@@ -143,7 +143,10 @@ namespace Perpetuum.Bootstrapper
             Logger.Info($"GC Latency mode: {GCSettings.LatencyMode}");
             Logger.Info($"Vector is hardware accelerated: {Vector.IsHardwareAccelerated}");
 
-            TransactionManager.ImplicitDistributedTransactions = true;
+            if (OperatingSystem.IsWindows())
+            {
+                TransactionManager.ImplicitDistributedTransactions = true;
+            }
 
             Db.DbQueryFactory = _container.Resolve<Func<DbQuery>>();
 
@@ -212,7 +215,10 @@ namespace Perpetuum.Bootstrapper
                     case HostState.Stopping:
                         {
                             _container.Resolve<IProcessManager>().Stop();
-                            ReleaseAllUpnp();
+                            if (_container.Resolve<GlobalConfiguration>().EnableUpnp)
+                            {
+                                ReleaseAllUpnp();
+                            }
                             sender.State = HostState.Off;
                             break;
                         }
@@ -416,8 +422,14 @@ namespace Perpetuum.Bootstrapper
             _ = _builder.Register<DbConnectionFactory>(x =>
             {
                 string connectionString = x.Resolve<GlobalConfiguration>().ConnectionString;
-                return () => new SqlConnection(connectionString);
-            });
+                if (OperatingSystem.IsWindows())
+                {
+                    return () => new SqlConnection(connectionString);
+                }
+
+                var ambientConnectionFactory = new AmbientDbConnectionFactory(connectionString);
+                return ambientConnectionFactory.CreateConnection;
+            }).SingleInstance();
 
             _ = _builder.RegisterType<DbQuery>();
 
