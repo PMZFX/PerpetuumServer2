@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Drawing;
 using System.Linq;
 using Perpetuum.ExportedTypes;
 using Perpetuum.Modules;
@@ -11,6 +10,7 @@ using Perpetuum.Zones.Locking.Locks;
 using Perpetuum.Zones.Scanning;
 using Perpetuum.Zones.Scanning.Results;
 using Perpetuum.Zones.Terrains.Materials;
+using Point = SkiaSharp.SKPointI;
 
 namespace Perpetuum.Services.Autonomous
 {
