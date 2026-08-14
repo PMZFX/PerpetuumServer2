@@ -449,6 +449,26 @@ not automatically abort unsupported or stalled missions. Structure actions are
 suppressed while the same authoritative target progress remains unchanged and
 are retried only after `Mission.RetrySeconds`; a restart may safely repeat an
 item-supply interaction because its in-world alarm is not durable.
+
+Surface travel selects a normal walkable cell inside the observed interaction
+circle and reserves the path follower's 0.75-cell stopping tolerance before it
+starts. Autonomous player routes do not cut diagonally through blocked terrain
+corners. Direct searches are bounded to 256 map units, 384 path cells, and a
+48-cell search margin; longer travel retains bounded local legs. Both position
+and docking objectives stop and return control after 90 seconds without
+meaningful objective progress. Route-start, unavailable-path, stuck, arrival,
+and objective-stall events include actor, position, target, and bounded path
+size for operational diagnosis. These rules choose steering inputs only: the
+ordinary player movement simulation and the final shared action continue to
+enforce speed, slope, collision, three-dimensional range, and authorization.
+
+The isolated 17800 proof mission
+`6a25e5c9-370e-44cf-8906-53e585786509` completed all of its ordinary random
+Transport steps after multiple controlled server restarts. Actor 7 received
+15 mission items from item-supply structure 3084, submitted five each through
+kiosks 2962, 1446, and 1451, and the mission engine persisted success. No
+mission item remained in the actor's robot inventory afterward.
+
 The first mission-options observation after startup is immediate. When no
 eligible option exists, subsequent observations honor `Mission.RetrySeconds`
 instead of polling on every host tick; accepted and running missions continue
