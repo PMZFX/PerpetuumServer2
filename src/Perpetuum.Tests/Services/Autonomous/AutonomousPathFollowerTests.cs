@@ -1,7 +1,7 @@
 using System;
-using System.Drawing;
 using Perpetuum.Services.Autonomous;
 using Xunit;
+using Point = SkiaSharp.SKPointI;
 
 namespace Perpetuum.Tests.Services.Autonomous
 {
