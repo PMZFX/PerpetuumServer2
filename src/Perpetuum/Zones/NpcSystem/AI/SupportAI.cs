@@ -6,7 +6,8 @@ using Perpetuum.Timers;
 using Perpetuum.Units;
 using Perpetuum.Zones.Locking.Locks;
 using Perpetuum.Zones.Movements;
-using System.Drawing;
+using SkiaSharp;
+using Point = SkiaSharp.SKPointI;
 
 namespace Perpetuum.Zones.NpcSystem.AI
 {

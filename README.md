@@ -4,3 +4,9 @@
 
 # The Open Perpetuum Server 2
 
+This fork adds a native .NET 8 Linux console/container host, deterministic
+P36.8 deployment support, the Perpetuum AI autonomous-player stack, and the
+mentor/onboarding experience. All added gameplay automation is disabled by
+default.
+
+See [the Linux deployment and configuration guide](docs/linux.md).

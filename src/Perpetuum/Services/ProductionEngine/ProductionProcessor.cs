@@ -599,6 +599,26 @@ namespace Perpetuum.Services.ProductionEngine
 
         public IDictionary<string, object> ResearchItem(ResearchLab researchLab, Character character, Container container, long itemEid, long researchKitEid, bool useCorporationWallet)
         {
+            PublicContainer publicContainer = container as PublicContainer;
+            publicContainer.ThrowIfNull(ErrorCodes.ServerError);
+            return ResearchItemTyped(
+                    researchLab,
+                    character,
+                    publicContainer,
+                    itemEid,
+                    researchKitEid,
+                    useCorporationWallet)
+                .ToDictionary(character);
+        }
+
+        public ResearchProductionResult ResearchItemTyped(
+            ResearchLab researchLab,
+            Character character,
+            PublicContainer container,
+            long itemEid,
+            long researchKitEid,
+            bool useCorporationWallet)
+        {
             var maxSlotCount = researchLab.RealMaxSlotsPerCharacter(character);
             var facilityEid = researchLab.Eid;
             var runningProductionCount = RunningProductions.GetRunningProductionsByFacilityAndCharacter(character, facilityEid).Count();
@@ -695,19 +715,7 @@ namespace Perpetuum.Services.ProductionEngine
 
             newProduction.SendProductionEventToCorporationMembersOnCommitted(Commands.ProductionRemoteStart); 
 
-            var replyDict = new Dictionary<string, object>();
-
-            //return info
-            replyDict.Add(k.production, newProduction.ToDictionary());
-
-            var containerInfo = container.ToDictionary();
-            replyDict.Add(k.sourceContainer, containerInfo);
-
-            //refresh the facility info
-            var facilityInfo = researchLab.GetFacilityInfo(character);
-            replyDict.Add(k.facility, facilityInfo);
-
-            return replyDict;
+            return new ResearchProductionResult(newProduction, researchLab, container);
         }
 
 
@@ -719,6 +727,30 @@ namespace Perpetuum.Services.ProductionEngine
         }
 
         public IDictionary<string, object> LineStartInMill(Character character, Container sourceContainer, int lineId, int cycles, bool useCorporationWallet, bool searchInRobots, Mill mill, int rounds)
+        {
+            PublicContainer publicContainer = sourceContainer as PublicContainer;
+            publicContainer.ThrowIfNull(ErrorCodes.ServerError);
+            return LineStartInMillTyped(
+                    character,
+                    publicContainer,
+                    lineId,
+                    cycles,
+                    useCorporationWallet,
+                    searchInRobots,
+                    mill,
+                    rounds)
+                .ToDictionary(character);
+        }
+
+        public MassProductionResult LineStartInMillTyped(
+            Character character,
+            PublicContainer sourceContainer,
+            int lineId,
+            int cycles,
+            bool useCorporationWallet,
+            bool searchInRobots,
+            Mill mill,
+            int rounds)
         {
             const int maxCycles = 1;
 
@@ -757,29 +789,24 @@ namespace Perpetuum.Services.ProductionEngine
                 throw new PerpetuumException(ErrorCodes.CharacterNotEnoughMoney);
             }
 
-            //return info
-            var replyDict = new Dictionary<string, object>();
-
-            var linesList = mill.GetLinesList(character);
-            replyDict.Add(k.lines, linesList);
-            replyDict.Add(k.lineCount, linesList.Count);
-
-            var productionDict = newProduction.ToDictionary();
-            replyDict.Add(k.production, productionDict);
-
-            var informDict = sourceContainer.ToDictionary();
-            replyDict.Add(k.sourceContainer, informDict);
-
-            var facilityInfo = mill.GetFacilityInfo(character);
-            replyDict.Add(k.facility, facilityInfo);
-
-            replyDict.Add(k.hasBonus, hasBonus);
-
-            return replyDict;
+            return new MassProductionResult(
+                newProduction,
+                mill,
+                sourceContainer,
+                hasBonus);
         }
 
 
         public static IDictionary<string, object> LineQuery(Character character, Container container, long cprgEid, Mill mill)
+        {
+            return GetCalibrationProgramQuote(character, container, cprgEid, mill).ToDictionary();
+        }
+
+        public static CalibrationProgramQuote GetCalibrationProgramQuote(
+            Character character,
+            Container container,
+            long cprgEid,
+            Mill mill)
         {
             var calibrationProgram = (CalibrationProgram) container.GetItemOrThrow(cprgEid);
 
@@ -799,16 +826,37 @@ namespace Perpetuum.Services.ProductionEngine
 
             calibrationProgram.HasComponents.ThrowIfFalse(ErrorCodes.CPRGNotProducible);
 
-            var replyDict = mill.QueryMaterialAndTime(calibrationProgram, character, targetDefinition, calibrationProgram.MaterialEfficiencyPoints, calibrationProgram.TimeEfficiencyPoints);
-
-            replyDict.Add(k.materialEfficiency, calibrationProgram.MaterialEfficiencyPoints);
-            replyDict.Add(k.timeEfficiency, calibrationProgram.TimeEfficiencyPoints);
-
-            return replyDict;
+            return new CalibrationProgramQuote(
+                mill.GetMassProductionQuote(
+                    calibrationProgram,
+                    character,
+                    targetDefinition,
+                    calibrationProgram.MaterialEfficiencyPoints,
+                    calibrationProgram.TimeEfficiencyPoints),
+                calibrationProgram.MaterialEfficiencyPoints,
+                calibrationProgram.TimeEfficiencyPoints);
         }
 
 
         public IDictionary<string, object> PrototypeStart(Character character, int targetDefinition, Container container, Prototyper prototyper, bool useCorporationWallet)
+        {
+            PublicContainer publicContainer = container as PublicContainer;
+            publicContainer.ThrowIfNull(ErrorCodes.ServerError);
+            return PrototypeStartTyped(
+                    character,
+                    targetDefinition,
+                    publicContainer,
+                    prototyper,
+                    useCorporationWallet)
+                .ToDictionary(character);
+        }
+
+        public PrototypeProductionResult PrototypeStartTyped(
+            Character character,
+            int targetDefinition,
+            PublicContainer container,
+            Prototyper prototyper,
+            bool useCorporationWallet)
         {
             var maxSlotCount = prototyper.RealMaxSlotsPerCharacter(character);
             var facilityEid = prototyper.Eid;
@@ -831,58 +879,67 @@ namespace Perpetuum.Services.ProductionEngine
 
             newProduction.SendProductionEventToCorporationMembersOnCommitted(Commands.ProductionRemoteStart);
 
-            //return info
-            var replyDict = new Dictionary<string, object>();
-
-            var productionDict = newProduction.ToDictionary();
-            replyDict.Add(k.production, productionDict);
-
-            var facilityInfo = prototyper.GetFacilityInfo(character);
-            replyDict.Add(k.facility, facilityInfo);
-
-            var containerData = container.ToDictionary();
-            replyDict.Add(k.sourceContainer, containerData);
-
-            replyDict.Add(k.hasBonus, hasBonus);
-
-            return replyDict;
+            return new PrototypeProductionResult(
+                newProduction,
+                prototyper,
+                container,
+                hasBonus);
         }
 
 
         public ErrorCodes PrototypeQuery(Character character, int targetDefinition, Prototyper prototyper, out Dictionary<string, object> replyDict)
         {
-            var ec = ErrorCodes.NoError;
-            replyDict = null;
+            character.TechTreeNodeUnlocked(targetDefinition)
+                .ThrowIfFalse(ErrorCodes.TechTreeNodeNotFound);
 
-            character.TechTreeNodeUnlocked(targetDefinition).ThrowIfFalse(ErrorCodes.TechTreeNodeNotFound);
-
-            ProductionDescription productionDescription;
-            if (!_productionDescriptions.TryGetValue(targetDefinition, out productionDescription))
+            if (!_productionDescriptions.ContainsKey(targetDefinition))
             {
                 Logger.Error("consistency error! no production description was found for: " + targetDefinition);
+                replyDict = null;
                 return ErrorCodes.ServerError;
             }
 
-            var facilityInfo = prototyper.GetFacilityInfo(character);
-            var prototypeTimeSeconds = prototyper.CalculatePrototypeTimeSeconds(character, targetDefinition);
-            var price = prototyper.CalculatePrototypePrice(prototypeTimeSeconds, targetDefinition);
-            bool hasBonus;
-            var materialMultiplier = prototyper.CalculateMaterialMultiplier(character, targetDefinition, out hasBonus);
-            var materials = ProductionDescription.GetRequiredComponentsInfo(  ProductionInProgressType.prototype, 1, materialMultiplier, productionDescription.Components.ToList());
-            var prototypeDefinition = _productionDataAccess.GetPrototypePair(targetDefinition);
+            replyDict = GetPrototypeQuote(character, targetDefinition, prototyper)
+                .ToDictionary(character);
+            return ErrorCodes.NoError;
+        }
 
-            replyDict = new Dictionary<string, object>
+        public PrototypeQuote GetPrototypeQuote(
+            Character character,
+            int targetDefinition,
+            Prototyper prototyper)
+        {
+            character.TechTreeNodeUnlocked(targetDefinition)
+                .ThrowIfFalse(ErrorCodes.TechTreeNodeNotFound);
+
+            if (!_productionDescriptions.TryGetValue(targetDefinition, out ProductionDescription productionDescription))
             {
-                {k.materials, materials},
-                {k.price, price},
-                {k.productionTime, prototypeTimeSeconds},
-                {k.facility, facilityInfo},
-                {k.targetDefinition, prototypeDefinition},
-                {k.materialEfficiency, materialMultiplier},
-                {k.hasBonus, hasBonus}
-            };
+                Logger.Error("consistency error! no production description was found for: " + targetDefinition);
+                throw new PerpetuumException(ErrorCodes.ServerError);
+            }
 
-            return ec;
+            int prototypeTimeSeconds = prototyper.CalculatePrototypeTimeSeconds(character, targetDefinition);
+            long price = prototyper.CalculatePrototypePrice(prototypeTimeSeconds, targetDefinition);
+            double materialMultiplier = prototyper.CalculateMaterialMultiplier(
+                character,
+                targetDefinition,
+                out bool hasBonus);
+            IReadOnlyList<ProductionMaterialQuote> materials = ProductionDescription
+                .GetRequiredComponentsQuote(
+                    ProductionInProgressType.prototype,
+                    1,
+                    materialMultiplier,
+                    productionDescription.Components);
+
+            return new PrototypeQuote(
+                targetDefinition,
+                _productionDataAccess.GetPrototypePair(targetDefinition),
+                price,
+                prototypeTimeSeconds,
+                materialMultiplier,
+                hasBonus,
+                prototyper,
+                materials);
         }
 
         public ErrorCodes InsuranceDelete(Character character, long targetEid)
@@ -1108,4 +1165,3 @@ namespace Perpetuum.Services.ProductionEngine
         }
     }
 }
-

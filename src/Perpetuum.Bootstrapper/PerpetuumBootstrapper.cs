@@ -4,7 +4,9 @@ using Microsoft.Data.SqlClient;
 using Newtonsoft.Json;
 using Perpetuum.Accounting;
 using Perpetuum.Accounting.Characters;
+using Perpetuum.Bootstrapper.Mentoring;
 using Perpetuum.Bootstrapper.Modules;
+using Perpetuum.Bootstrapper.Onboarding;
 using Perpetuum.Common;
 using Perpetuum.Common.Loggers.Transaction;
 using Perpetuum.Data;
@@ -20,6 +22,8 @@ using Perpetuum.IO;
 using Perpetuum.Items;
 using Perpetuum.Items.Templates;
 using Perpetuum.Log;
+using Perpetuum.Services.Actions;
+using Perpetuum.Services.Autonomous;
 using Perpetuum.Services.Channels.ChatCommands;
 using Perpetuum.Services.Daytime;
 using Perpetuum.Services.EventServices;
@@ -62,13 +66,11 @@ using SharpOpenNat;
 using System.Numerics;
 using System.Runtime;
 using System.Runtime.Caching;
-using System.Runtime.Versioning;
 using System.Text;
 using System.Transactions;
 using IContainer = Autofac.IContainer;
 using LogEvent = Perpetuum.Log.LogEvent;
 
-[assembly: SupportedOSPlatform("windows")]
 namespace Perpetuum.Bootstrapper
 {
     public delegate ITerrain TerrainFactory(IZone zone);
@@ -145,7 +147,10 @@ namespace Perpetuum.Bootstrapper
             Logger.Info($"GC Latency mode: {GCSettings.LatencyMode}");
             Logger.Info($"Vector is hardware accelerated: {Vector.IsHardwareAccelerated}");
 
-            TransactionManager.ImplicitDistributedTransactions = true;
+            if (OperatingSystem.IsWindows())
+            {
+                TransactionManager.ImplicitDistributedTransactions = true;
+            }
 
             Db.DbQueryFactory = _container.Resolve<Func<DbQuery>>();
 
@@ -214,7 +219,10 @@ namespace Perpetuum.Bootstrapper
                     case HostState.Stopping:
                         {
                             _container.Resolve<IProcessManager>().Stop();
-                            ReleaseAllUpnp();
+                            if (_container.Resolve<GlobalConfiguration>().EnableUpnp)
+                            {
+                                ReleaseAllUpnp();
+                            }
                             sender.State = HostState.Off;
                             break;
                         }
@@ -355,6 +363,8 @@ namespace Perpetuum.Bootstrapper
             _builder.RegisterModule(new TerrainsModule());
             _builder.RegisterModule(new NpcsModule());
             _builder.RegisterModule(new ChannelTypesModule());
+            _builder.RegisterMentoring();
+            _builder.RegisterOnboarding();
             _builder.RegisterModule(new MtProductsModule());
             _builder.RegisterModule(new RiftsModule());
             _builder.RegisterModule(new RelicsModule());
@@ -418,8 +428,14 @@ namespace Perpetuum.Bootstrapper
             _ = _builder.Register<DbConnectionFactory>(x =>
             {
                 string connectionString = x.Resolve<GlobalConfiguration>().ConnectionString;
-                return () => new SqlConnection(connectionString);
-            });
+                if (OperatingSystem.IsWindows())
+                {
+                    return () => new SqlConnection(connectionString);
+                }
+
+                var ambientConnectionFactory = new AmbientDbConnectionFactory(connectionString);
+                return ambientConnectionFactory.CreateConnection;
+            }).SingleInstance();
 
             _ = _builder.RegisterType<DbQuery>();
 
@@ -483,6 +499,185 @@ namespace Perpetuum.Bootstrapper
 
         private void InitRelayManager()
         {
+            _ = _builder.RegisterType<GameActionAudit>().As<IGameActionAudit>().SingleInstance();
+            _ = _builder.RegisterType<UndockActionService>().As<IUndockActionService>();
+            _ = _builder.RegisterType<RelocateItemsActionService>().As<IRelocateItemsActionService>();
+            _ = _builder.RegisterType<ExtensionTrainingActionService>().As<IExtensionTrainingActionService>();
+            _ = _builder.RegisterType<MarketBuyActionService>().As<IMarketBuyActionService>();
+            _ = _builder.RegisterType<MarketCreateSellOrderActionService>().As<IMarketCreateSellOrderActionService>();
+            _ = _builder.RegisterType<ProductionRefineActionService>().As<IProductionRefineActionService>();
+            _ = _builder.RegisterType<ProductionPrototypeActionService>().As<IProductionPrototypeActionService>();
+            _ = _builder.RegisterType<ProductionResearchActionService>().As<IProductionResearchActionService>();
+            _ = _builder.RegisterType<ProductionCalibrationActionService>().As<IProductionCalibrationActionService>();
+            _ = _builder.RegisterType<ProductionMassProductionActionService>().As<IProductionMassProductionActionService>();
+            _ = _builder.RegisterType<ProductionRepairActionService>().As<IProductionRepairActionService>();
+            _ = _builder.RegisterType<RobotFittingActionService>().As<IRobotFittingActionService>();
+            _ = _builder.RegisterType<SelectActiveRobotActionService>().As<ISelectActiveRobotActionService>();
+            _ = _builder.RegisterType<MissionActionService>().As<IMissionActionService>();
+            _ = _builder.RegisterType<EquipAmmoActionService>().As<IEquipAmmoActionService>();
+            _ = _builder.RegisterType<DockActionService>().As<IDockActionService>();
+            _ = _builder.RegisterType<TeleportActionService>().As<ITeleportActionService>();
+            _ = _builder.RegisterType<MovementInputService>().As<IMovementInputService>().SingleInstance();
+            _ = _builder.RegisterType<TargetLockActionService>().As<ITargetLockActionService>();
+            _ = _builder.RegisterType<ModuleActionService>().As<IModuleActionService>();
+            _ = _builder.RegisterType<MineralScanObservationService>().As<IMineralScanObservationService>();
+
+            _ = _builder.Register(c =>
+            {
+                GlobalConfiguration configuration = c.Resolve<GlobalConfiguration>();
+                return configuration.Autonomous ?? new AutonomousConfiguration();
+            }).SingleInstance();
+            _ = _builder.RegisterType<AutonomousActorAudit>().As<IAutonomousActorAudit>().SingleInstance();
+            _ = _builder.RegisterType<DatabaseAutonomousPopulationSampleStore>()
+                .As<IAutonomousPopulationSampleStore>()
+                .SingleInstance();
+            _ = _builder.RegisterType<AutonomousPopulationTelemetry>()
+                .As<IAutonomousPopulationTelemetry>()
+                .SingleInstance();
+            _ = _builder.RegisterType<DatabaseAutonomousActorStateStore>()
+                .As<IAutonomousActorStateStore>()
+                .SingleInstance();
+            _ = _builder.RegisterType<DatabaseAutonomousWorkStateStore>()
+                .As<IAutonomousWorkStateStore>()
+                .SingleInstance();
+            _ = _builder.RegisterType<AutonomousActorRegistry>().As<IAutonomousActorRegistry>().SingleInstance();
+            _ = _builder.RegisterType<IdleAutonomousActorBehavior>()
+                .Keyed<IAutonomousActorBehavior>("idle");
+            _ = _builder.RegisterType<AutonomousNavigationService>()
+                .As<IAutonomousNavigationService>();
+            _ = _builder.RegisterType<AutonomousPerceptionService>()
+                .As<IAutonomousPerceptionService>();
+            _ = _builder.RegisterType<AutonomousDamageMonitor>()
+                .As<IAutonomousDamageMonitor>();
+            _ = _builder.RegisterType<AutonomousMiningEquipmentService>()
+                .As<IAutonomousMiningEquipmentService>();
+            _ = _builder.RegisterType<AutonomousEquipmentObservationService>()
+                .As<IAutonomousEquipmentObservationService>();
+            _ = _builder.RegisterType<AutonomousEquipmentController>()
+                .As<IAutonomousEquipmentController>();
+            _ = _builder.RegisterType<AutonomousEquipmentProcurementService>()
+                .As<IAutonomousEquipmentProcurementService>();
+            _ = _builder.RegisterType<AutonomousEquipmentRecoveryCoordinator>()
+                .As<IAutonomousEquipmentRecoveryCoordinator>();
+            _ = _builder.RegisterType<AutonomousCargoService>()
+                .As<IAutonomousCargoService>();
+            _ = _builder.RegisterType<AutonomousMarketObservationService>()
+                .As<IAutonomousMarketObservationService>();
+            _ = _builder.RegisterType<DatabaseAutonomousMarketMemoryStore>()
+                .As<IAutonomousMarketMemoryStore>()
+                .SingleInstance();
+            _ = _builder.RegisterType<DatabaseAutonomousTradeStateStore>()
+                .As<IAutonomousTradeStateStore>()
+                .SingleInstance();
+            _ = _builder.RegisterType<DatabaseAutonomousIndustryGoalStore>()
+                .As<IAutonomousIndustryGoalStore>()
+                .SingleInstance();
+            _ = _builder.RegisterType<DatabaseAutonomousEquipmentGoalStore>()
+                .As<IAutonomousEquipmentGoalStore>()
+                .SingleInstance();
+            _ = _builder.RegisterType<DatabaseAutonomousMissionGoalStore>()
+                .As<IAutonomousMissionGoalStore>()
+                .SingleInstance();
+            _ = _builder.RegisterType<DatabaseAutonomousPlayerStateStore>()
+                .As<IAutonomousPlayerStateStore>()
+                .SingleInstance();
+            _ = _builder.RegisterType<AutonomousPlayerCharacterObservationService>()
+                .As<IAutonomousPlayerCharacterObservationService>();
+            _ = _builder.RegisterType<DatabaseAutonomousPveCombatGoalStore>()
+                .As<IAutonomousPveCombatGoalStore>()
+                .SingleInstance();
+            _ = _builder.RegisterType<AutonomousPveCombatObservationService>()
+                .As<IAutonomousPveCombatObservationService>();
+            _ = _builder.RegisterType<AutonomousPveCombatController>()
+                .As<IAutonomousPveCombatController>();
+            _ = _builder.RegisterType<AutonomousMissionObservationService>()
+                .As<IAutonomousMissionObservationService>();
+            _ = _builder.RegisterType<AutonomousMissionCharacterObservationService>()
+                .As<IAutonomousMissionCharacterObservationService>();
+            _ = _builder.RegisterType<AutonomousMissionController>()
+                .As<IAutonomousMissionController>();
+            _ = _builder.RegisterType<AutonomousRegionalMarketService>()
+                .As<IAutonomousRegionalMarketService>();
+            _ = _builder.RegisterType<AutonomousTradeExecutionService>()
+                .As<IAutonomousTradeExecutionService>();
+            _ = _builder.RegisterType<AutonomousCargoDispositionService>()
+                .As<IAutonomousCargoDispositionService>();
+            _ = _builder.RegisterType<DatabaseAutonomousSupplyRequestStore>()
+                .As<IAutonomousSupplyRequestStore>()
+                .SingleInstance();
+            _ = _builder.RegisterType<AutonomousSupplyCoordinator>()
+                .As<IAutonomousSupplyCoordinator>();
+            _ = _builder.RegisterType<AutonomousSupplyFulfillmentService>()
+                .As<IAutonomousSupplyFulfillmentService>();
+            _ = _builder.RegisterType<AutonomousMiningProcurementService>()
+                .As<IAutonomousMiningProcurementService>();
+            _ = _builder.RegisterType<AutonomousIndustryProcurementService>()
+                .As<IAutonomousIndustryProcurementService>();
+            _ = _builder.RegisterType<AutonomousManufacturedOutputService>()
+                .As<IAutonomousManufacturedOutputService>();
+            _ = _builder.RegisterType<AutonomousTeleportNetworkService>()
+                .As<IAutonomousTeleportNetworkService>();
+            _ = _builder.RegisterType<AutonomousWorldTravelService>()
+                .As<IAutonomousWorldTravelService>();
+            _ = _builder.RegisterType<AutonomousDestinationTravelService>()
+                .As<IAutonomousDestinationTravelService>();
+            _ = _builder.RegisterType<AutonomousPositionTravelService>()
+                .As<IAutonomousPositionTravelService>();
+            _ = _builder.RegisterType<AutonomousMiningResupplyService>()
+                .As<IAutonomousMiningResupplyService>();
+            _ = _builder.RegisterType<PatrolAutonomousActorBehavior>()
+                .Keyed<IAutonomousActorBehavior>("patrol");
+            _ = _builder.RegisterType<MiningAutonomousActorBehavior>()
+                .Keyed<IAutonomousActorBehavior>("mining");
+            _ = _builder.RegisterType<TraderAutonomousActorBehavior>()
+                .Keyed<IAutonomousActorBehavior>("trader");
+            _ = _builder.RegisterType<AutonomousIndustryController>()
+                .As<IAutonomousIndustryController>();
+            _ = _builder.RegisterType<ManufacturerAutonomousActorBehavior>()
+                .Keyed<IAutonomousActorBehavior>("manufacturer");
+            _ = _builder.RegisterType<EquipmentAutonomousActorBehavior>()
+                .Keyed<IAutonomousActorBehavior>("equipment");
+            _ = _builder.RegisterType<MissionAutonomousActorBehavior>()
+                .Keyed<IAutonomousActorBehavior>("mission");
+            _ = _builder.Register<AutonomousPlayerRoleBehaviorFactory>(c =>
+            {
+                IComponentContext context = c.Resolve<IComponentContext>();
+                return (role, definition) =>
+                {
+                    string roleName = role?.Trim().ToLowerInvariant();
+                    if (string.IsNullOrEmpty(roleName) || roleName == "player" ||
+                        !context.IsRegisteredWithKey<IAutonomousActorBehavior>(roleName))
+                        throw new InvalidOperationException($"Unknown autonomous player role '{roleName}'.");
+
+                    return context.ResolveKeyed<IAutonomousActorBehavior>(roleName,
+                        new TypedParameter(typeof(AutonomousActorDefinition), definition));
+                };
+            }).SingleInstance();
+            _ = _builder.RegisterType<PlayerAutonomousActorBehavior>()
+                .Keyed<IAutonomousActorBehavior>("player");
+            _ = _builder.Register<AutonomousActorBehaviorFactory>(c =>
+            {
+                IComponentContext context = c.Resolve<IComponentContext>();
+                return definition =>
+                {
+                    string behaviorName = string.IsNullOrWhiteSpace(definition.Behavior)
+                        ? "idle"
+                        : definition.Behavior.Trim().ToLowerInvariant();
+                    if (!context.IsRegisteredWithKey<IAutonomousActorBehavior>(behaviorName))
+                        throw new InvalidOperationException($"Unknown autonomous behavior '{behaviorName}'.");
+
+                    return context.ResolveKeyed<IAutonomousActorBehavior>(behaviorName,
+                        new TypedParameter(typeof(AutonomousActorDefinition), definition));
+                };
+            }).SingleInstance();
+            _ = _builder.RegisterType<AutonomousActor>().As<IAutonomousActor>();
+            _ = _builder.RegisterType<AutonomousActorHost>().SingleInstance().AutoActivate().OnActivated(e =>
+            {
+                AutonomousConfiguration configuration = e.Context.Resolve<AutonomousConfiguration>();
+                e.Context.Resolve<IProcessManager>().AddProcess(
+                    e.Instance.AsTimed(TimeSpan.FromMilliseconds(configuration.TickIntervalMilliseconds)));
+            });
+
             _ = _builder.RegisterType<MarketHelper>().SingleInstance();
             _ = _builder.RegisterType<MarketHandler>().SingleInstance();
 
@@ -521,6 +716,12 @@ namespace Perpetuum.Bootstrapper
             {
                 e.Instance.Init();
             }).As<IProductionDataAccess>().SingleInstance();
+            _ = _builder.RegisterType<ProductionRecipeCatalog>()
+                .As<IProductionRecipeCatalog>()
+                .SingleInstance();
+            _ = _builder.RegisterType<AutonomousIndustryPlanner>()
+                .As<IAutonomousIndustryPlanner>()
+                .SingleInstance();
             _ = _builder.RegisterType<ProductionDescription>();
             _ = _builder.RegisterType<ProductionComponentCollector>();
             _ = _builder.RegisterType<ProductionInProgressRepository>().As<IProductionInProgressRepository>();

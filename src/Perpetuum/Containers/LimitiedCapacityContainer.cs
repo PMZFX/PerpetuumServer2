@@ -19,17 +19,22 @@ namespace Perpetuum.Containers
                 base.AcceptVisitor(visitor);
         }
 
-        private double FreeCapacity
+        public double FreeCapacity
         {
             get { return Capacity - Load; }
         }
 
-        private double Capacity
+        public double Capacity
         {
-            get { return ED.Options.Capacity; }
+            get
+            {
+                double configuredCapacity = ED.Options.Capacity;
+                double capacityOverride = DynamicProperties.GetOrDefault<double>(k.capacityOverride);
+                return Math.Max(configuredCapacity, capacityOverride);
+            }
         }
 
-        private double Load
+        public double Load
         {
             get
             {

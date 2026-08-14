@@ -7,7 +7,6 @@ using Perpetuum.EntityFramework;
 using Perpetuum.ExportedTypes;
 using Perpetuum.IDGenerators;
 using Perpetuum.Items;
-using Perpetuum.Items.Ammos;
 using Perpetuum.Log;
 using Perpetuum.Modules;
 using Perpetuum.Network;
@@ -15,6 +14,7 @@ using Perpetuum.Players;
 using Perpetuum.Reactive;
 using Perpetuum.Robots;
 using Perpetuum.Services.Looting;
+using Perpetuum.Services.Actions;
 using Perpetuum.Services.Sessions;
 using Perpetuum.Services.Weather;
 using Perpetuum.Timers;
@@ -38,7 +38,11 @@ namespace Perpetuum.Zones
 
         private readonly IZone _zone;
         private readonly ISessionManager _sessionManager;
+        private readonly IMovementInputService _movementInputService;
+        private readonly ITargetLockActionService _targetLockActionService;
+        private readonly IModuleActionService _moduleActionService;
         private readonly EncryptedTcpConnection _connection;
+        private GameActionContext _actionContext;
 
         public Character Character { get; private set; } = Character.None;
         private Player _player;
@@ -51,7 +55,13 @@ namespace Perpetuum.Zones
 
         public delegate ZoneSession Factory(IZone zone, Socket socket);
 
-        public ZoneSession(IZone zone, Socket socket, ISessionManager sessionManager)
+        public ZoneSession(
+            IZone zone,
+            Socket socket,
+            ISessionManager sessionManager,
+            IMovementInputService movementInputService,
+            ITargetLockActionService targetLockActionService,
+            IModuleActionService moduleActionService)
         {
             Id = _idGenerator.GetNextID();
             _zone = zone;
@@ -59,6 +69,9 @@ namespace Perpetuum.Zones
             _connection.Received += OnReceived;
             _connection.Disconnected += OnDisconnected;
             _sessionManager = sessionManager;
+            _movementInputService = movementInputService;
+            _targetLockActionService = targetLockActionService;
+            _moduleActionService = moduleActionService;
         }
 
         public void Start()
@@ -282,6 +295,7 @@ namespace Perpetuum.Zones
             Logger.Info($"Socket authentication successful. zone: {_zone.Id} character: {character.Id}");
             Character = character;
             AccessLevel = character.AccessLevel;
+            _actionContext = new GameActionContext(character, GameActionSource.Client);
 
             if (!_zone.TryGetPlayer(character, out Player player))
             {
@@ -339,8 +353,7 @@ namespace Perpetuum.Zones
                 throw new PerpetuumException(ErrorCodes.InvalidMovement);
             }
 
-            player.CurrentSpeed = speed;
-            player.Direction = direction;
+            _movementInputService.Apply(_actionContext, new MovementInput(direction, speed));
         }
 
         private void HandleMoveForward(Packet packet)
@@ -348,8 +361,7 @@ namespace Perpetuum.Zones
             double direction = (double)packet.ReadUShort() / ushort.MaxValue;
             double speed = (double)packet.ReadUShort() / ushort.MaxValue;
 
-            _player.Direction = direction;
-            _player.CurrentSpeed = speed;
+            _movementInputService.Apply(_actionContext, new MovementInput(direction, speed));
         }
 
         private static void HandlePing(Packet packet)
@@ -374,23 +386,19 @@ namespace Perpetuum.Zones
             bool isPrimary = packet.ReadByte() != 0;
 
             WritePacketLog(packet, $"target = {targetEid} primary = {isPrimary}");
-            _player.AddLock(targetEid, isPrimary);
+            _targetLockActionService.LockUnit(_actionContext, new UnitTargetLockAction(targetEid, isPrimary));
         }
 
         private void HandleLockTerrain(Packet packet)
         {
             int x = packet.ReadInt();
             int y = packet.ReadInt();
-            packet.ReadInt(); // z
-            double z = _zone.GetZ(x, y);
-            Position location = new(x + 0.5, y + 0.5, z);
+            packet.ReadInt(); // client z is not authoritative
 
             bool isPrimary = packet.ReadByte() != 0;
 
-            WritePacketLog(packet, $"target = {location} primary = {isPrimary}");
-            TerrainLock terrainLock = new(_player, location) { Primary = isPrimary };
-
-            _player.AddLock(terrainLock);
+            WritePacketLog(packet, $"target = ({x},{y}) primary = {isPrimary}");
+            _targetLockActionService.LockTerrain(_actionContext, new TerrainTargetLockAction(x, y, isPrimary));
         }
 
         private void HandleGetTerrainLockParameters(Packet packet)
@@ -536,40 +544,9 @@ namespace Perpetuum.Zones
 
             WritePacketLog(packet, $"d = {ammoDefinition} rc = {robotComponentType} s = {slot}");
 
-            RobotComponent component = _player.GetRobotComponent(robotComponentType).ThrowIfNull(ErrorCodes.RobotComponentNotSupplied);
-            ActiveModule module = component.GetModule(slot).ThrowIfNotType<ActiveModule>(ErrorCodes.ModuleNotFound);
-
-            if (!module.IsAmmoable)
-            {
-                return;
-            }
-
-            Ammo ammo = module.GetAmmo();
-
-            if (ammoDefinition == 0)
-            {
-                if (ammo != null)
-                {
-                    module.State.UnloadAmmo();
-                }
-            }
-            else
-            {
-                if (ammo?.Definition == ammoDefinition && ammo.Quantity == module.AmmoCapacity)
-                {
-                    return;
-                }
-
-                module.CheckLoadableAmmo(ammoDefinition).ThrowIfFalse(ErrorCodes.InvalidAmmoDefinition);
-
-                if (module.ParentRobot is Player player)
-                {
-                    Ammo tmpAmmo = (Ammo)Entity.Factory.CreateWithRandomEID(ammoDefinition);
-                    tmpAmmo.CheckEnablerExtensionsAndThrowIfFailed(player.Character, ErrorCodes.ExtensionLevelMismatchTerrain);
-                }
-
-                module.State.LoadAmmo(ammoDefinition);
-            }
+            _moduleActionService.LoadAmmo(
+                _actionContext,
+                new ModuleAmmoLoadAction(ammoDefinition, robotComponentType, slot));
         }
 
         private const int MAX_MESSAGE_LENGTH = 200;
@@ -621,21 +598,9 @@ namespace Perpetuum.Zones
 
             WritePacketLog(packet, $"lockId = {lockId} rc = {robotComponentType} s = {slot} state = {moduleState}");
 
-            RobotComponent component = _player.GetRobotComponent(robotComponentType).ThrowIfNull(ErrorCodes.RobotComponentNotSupplied);
-            ActiveModule module = component.GetModule(slot).ThrowIfNotType<ActiveModule>(ErrorCodes.ModuleNotFound);
-
-            if (module.IsAmmoable)
-            {
-                Ammo ammo = module.GetAmmo();
-                if (ammo == null || ammo.Definition == 0)
-                {
-                    _player.SendModuleProcessError(module, ErrorCodes.AmmoNotFound);
-                    return;
-                }
-            }
-
-            module.Lock = _player.GetLock(lockId);
-            module.State.SwitchTo(moduleState);
+            _moduleActionService.Use(
+                _actionContext,
+                new ModuleUseAction(lockId, robotComponentType, slot, moduleState));
         }
 
         private void HandleModuleUseByCategoryFlags(Packet packet)
@@ -646,36 +611,9 @@ namespace Perpetuum.Zones
 
             WritePacketLog(packet, $"lockId = {lockId} cf = {cf} state = {moduleState}");
 
-            foreach (ActiveModule module in _player.ActiveModules)
-            {
-                if (!module.IsCategory(cf))
-                {
-                    continue;
-                }
-
-                if (module.IsAmmoable)
-                {
-                    Ammo ammo = module.GetAmmo();
-                    if (ammo == null || ammo.Quantity == 0)
-                    {
-                        continue;
-                    }
-                }
-
-                Lock lockTarget = module.ED.AttributeFlags.PrimaryLockedTarget ? _player.GetPrimaryLock().ThrowIfNull(ErrorCodes.PrimaryLockTargetNotFound) :
-                    _player.GetLock(lockId).ThrowIfNull(ErrorCodes.LockTargetNotFound);
-
-                module.Lock = lockTarget;
-
-                try
-                {
-                    module.State.SwitchTo(moduleState);
-                }
-                catch (PerpetuumException gex)
-                {
-                    _player.SendModuleProcessError(module, gex.error);
-                }
-            }
+            _moduleActionService.UseByCategory(
+                _actionContext,
+                new ModuleCategoryUseAction(lockId, cf, moduleState));
         }
 
         private void HandlePutLoot(Packet packet)
@@ -713,7 +651,7 @@ namespace Perpetuum.Zones
         {
             long lockId = packet.ReadLong();
             WritePacketLog(packet, $"lockId = {lockId}");
-            _player.CancelLock(lockId);
+            _targetLockActionService.Cancel(_actionContext, lockId);
         }
 
         private void HandleSetLayer(Packet packet)
@@ -731,7 +669,7 @@ namespace Perpetuum.Zones
         {
             long lockId = packet.ReadLong();
             WritePacketLog(packet, $"lockId = {lockId}");
-            _player.SetPrimaryLock(lockId);
+            _targetLockActionService.SetPrimary(_actionContext, lockId);
         }
 
         private void HandleTakeLoot(Packet packet)
@@ -761,27 +699,9 @@ namespace Perpetuum.Zones
 
             WritePacketLog(packet, $"rc = {robotComponent} s = {slot}");
 
-            RobotComponent component = _player.GetRobotComponent(robotComponent);
-            if (component?.GetModule(slot) is not ActiveModule module)
-            {
-                return;
-            }
-
-            using TransactionScope scope = Db.CreateTransaction();
-            RobotInventory container = _player.GetContainer();
-            Debug.Assert(container != null, "container != null");
-            container.EnlistTransaction();
-            module.UnequipAmmoToContainer(container);
-
-            module.Save();
-            container.Save();
-
-            Transaction.Current.OnCompleted(c =>
-            {
-                container.SendUpdateToOwner();
-            });
-
-            scope.Complete();
+            _moduleActionService.UnloadAmmo(
+                _actionContext,
+                new ModuleAmmoUnloadAction(robotComponent, slot));
         }
 
         private void HandleUseItem(Packet packet)

@@ -1,19 +1,22 @@
-using Perpetuum.Data;
-using Perpetuum.GenXY;
+using System.Collections.Generic;
 using Perpetuum.Host.Requests;
+using Perpetuum.Services.Onboarding;
 
 namespace Perpetuum.RequestHandlers.Characters
 {
     public class CharacterSettingsGet : IRequestHandler
     {
+        private readonly OnboardingClientCompatibility _onboardingCompatibility;
+
+        public CharacterSettingsGet(OnboardingClientCompatibility onboardingCompatibility)
+        {
+            _onboardingCompatibility = onboardingCompatibility;
+        }
+
         public void HandleRequest(IRequest request)
         {
-            Accounting.Characters.Character character = request.Session.Character;
-            string dataStr = Db.Query().CommandText("select settingsstring from charactersettings where characterid=@characterID")
-                .SetParameter("@characterID", character.Id)
-                .ExecuteScalar<string>();
-
-            Dictionary<string, object> result = GenxyConverter.Deserialize(dataStr);
+            var character = request.Session.Character;
+            var result = _onboardingCompatibility.LoadSettings(character);
 
             if (result.Count == 0)
             {

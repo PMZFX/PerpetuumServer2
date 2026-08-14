@@ -6,7 +6,8 @@ using Perpetuum.Units;
 using Perpetuum.Zones.Movements;
 using Perpetuum.Zones.NpcSystem.ThreatManaging;
 using Perpetuum.Zones.Terrains;
-using System.Drawing;
+using SkiaSharp;
+using Point = SkiaSharp.SKPointI;
 
 namespace Perpetuum.Zones.NpcSystem.AI
 {
