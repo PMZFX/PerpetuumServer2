@@ -188,6 +188,7 @@ namespace Perpetuum.Tests.Services.Autonomous
             Assert.Equal(
                 AutonomousMissionUpdateResult.Travelling,
                 controller.Update(context, options, TimeSpan.FromSeconds(1)));
+            Assert.Equal(3.0, positionTravel.TargetRange);
             Assert.Equal(
                 AutonomousMissionUpdateResult.Acted,
                 controller.Update(context, options, TimeSpan.FromSeconds(1)));
@@ -1045,6 +1046,7 @@ namespace Perpetuum.Tests.Services.Autonomous
                 AutonomousPositionTravelStatus.Idle;
             public int TargetZoneId { get; private set; }
             public Position TargetPosition => _destination;
+            public double TargetRange { get; private set; }
 
             public bool TryStart(
                 GameActionContext context,
@@ -1055,6 +1057,7 @@ namespace Perpetuum.Tests.Services.Autonomous
             {
                 TargetZoneId = targetZoneId;
                 _destination = targetPosition;
+                TargetRange = targetRange;
                 Status = AutonomousPositionTravelStatus.SurfaceTravel;
                 return true;
             }

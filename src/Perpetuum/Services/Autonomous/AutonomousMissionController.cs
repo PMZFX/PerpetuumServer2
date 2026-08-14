@@ -444,7 +444,7 @@ namespace Perpetuum.Services.Autonomous
                 : structureMission
                     ? (target.Type == MissionTargetType.submit_item
                         ? DistanceConstants.KIOSK_USE_DISTANCE
-                        : DistanceConstants.SWITCH_USE_DISTANCE) * 0.75
+                        : DistanceConstants.SWITCH_USE_DISTANCE)
                     : target.TargetPositionRange;
             if (world.ZoneId.Value != target.ZoneId ||
                 world.Position.Value.TotalDistance2D(target.TargetPosition.Value) > stagingRange)
