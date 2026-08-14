@@ -31,6 +31,22 @@ namespace Perpetuum.Services.Autonomous
         void Stop(GameActionContext context);
     }
 
+    public static class AutonomousPositionTravelPolicy
+    {
+        public static bool HasArrived(
+            int currentZoneId,
+            Position currentPosition,
+            int targetZoneId,
+            Position targetPosition,
+            double arrivalRange)
+        {
+            if (double.IsNaN(arrivalRange) || double.IsInfinity(arrivalRange) || arrivalRange <= 0)
+                throw new ArgumentOutOfRangeException(nameof(arrivalRange));
+            return currentZoneId == targetZoneId &&
+                   currentPosition.TotalDistance2D(targetPosition) <= arrivalRange;
+        }
+    }
+
     /// <summary>
     /// Composes public teleport routing and normal steering into bounded legs
     /// toward a player-visible map objective. It neither teleports directly nor
@@ -155,7 +171,12 @@ namespace Perpetuum.Services.Autonomous
                 Status = AutonomousPositionTravelStatus.Blocked;
                 return false;
             }
-            if (player.CurrentPosition.TotalDistance2D(TargetPosition) <= _targetRange)
+            if (AutonomousPositionTravelPolicy.HasArrived(
+                    player.Zone.Id,
+                    player.CurrentPosition,
+                    TargetZoneId,
+                    TargetPosition,
+                    _targetRange))
             {
                 _navigation.Stop(context);
                 Status = AutonomousPositionTravelStatus.Arrived;
@@ -190,6 +211,25 @@ namespace Perpetuum.Services.Autonomous
 
         private void UpdateSurfaceTravel(GameActionContext context, TimeSpan elapsed)
         {
+            Player player = context.Actor.GetPlayerRobotFromZone();
+            if (player?.Zone == null || player.Zone.Id != TargetZoneId)
+            {
+                _navigation.Stop(context);
+                Status = AutonomousPositionTravelStatus.Blocked;
+                return;
+            }
+            if (AutonomousPositionTravelPolicy.HasArrived(
+                    player.Zone.Id,
+                    player.CurrentPosition,
+                    TargetZoneId,
+                    TargetPosition,
+                    _targetRange))
+            {
+                _navigation.Stop(context);
+                Status = AutonomousPositionTravelStatus.Arrived;
+                return;
+            }
+
             AutonomousNavigationStatus status = _navigation.Update(context, elapsed);
             if (status == AutonomousNavigationStatus.Arrived)
             {

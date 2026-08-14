@@ -128,5 +128,30 @@ namespace Perpetuum.Tests.Services.Autonomous
                 TimeSpan.Zero,
                 timeout));
         }
+
+        [Fact]
+        public void PositionTravelRecognizesAnObjectiveReachedDuringALeg()
+        {
+            var target = new Position(100, 100);
+
+            Assert.True(AutonomousPositionTravelPolicy.HasArrived(
+                8,
+                new Position(102.3, 100),
+                8,
+                target,
+                2.4));
+            Assert.False(AutonomousPositionTravelPolicy.HasArrived(
+                8,
+                new Position(102.5, 100),
+                8,
+                target,
+                2.4));
+            Assert.False(AutonomousPositionTravelPolicy.HasArrived(
+                7,
+                new Position(100, 100),
+                8,
+                target,
+                2.4));
+        }
     }
 }
