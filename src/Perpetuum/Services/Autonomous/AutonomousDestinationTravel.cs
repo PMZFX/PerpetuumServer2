@@ -45,6 +45,8 @@ namespace Perpetuum.Services.Autonomous
         private double _throttle;
         private int _legCount;
         private int _legAttempt;
+        private double _bestTargetDistance = double.PositiveInfinity;
+        private TimeSpan _objectiveStallElapsed;
 
         public AutonomousDestinationTravelService(
             DockingBaseHelper dockingBases,
@@ -75,6 +77,8 @@ namespace Perpetuum.Services.Autonomous
             TargetBaseEid = targetBaseEid;
             _throttle = throttle;
             _target = _dockingBases.GetDockingBase(targetBaseEid);
+            _bestTargetDistance = double.PositiveInfinity;
+            _objectiveStallElapsed = TimeSpan.Zero;
             if (_target?.Zone == null)
             {
                 Status = AutonomousDestinationTravelStatus.BaseUnavailable;
@@ -123,6 +127,8 @@ namespace Perpetuum.Services.Autonomous
             TargetBaseEid = 0;
             _legCount = 0;
             _legAttempt = 0;
+            _bestTargetDistance = double.PositiveInfinity;
+            _objectiveStallElapsed = TimeSpan.Zero;
             Status = AutonomousDestinationTravelStatus.Idle;
         }
 
@@ -177,10 +183,15 @@ namespace Perpetuum.Services.Autonomous
             while (_legAttempt < AutonomousWorldTravelLegPolicy.CandidateCount)
             {
                 double range = Math.Max(0.75, _target.DockingRange * 0.8);
-                Position approach = AutonomousWorldTravelLegPolicy.GetApproachPosition(
-                    player.CurrentPosition,
-                    _target.CurrentPosition,
-                    range);
+                Position approach = AutonomousPositionTravelPolicy.FindWalkableApproach(
+                                        player.CurrentPosition,
+                                        _target.CurrentPosition,
+                                        range,
+                                        player.IsWalkable) ??
+                                    AutonomousWorldTravelLegPolicy.GetApproachPosition(
+                                        player.CurrentPosition,
+                                        _target.CurrentPosition,
+                                        range);
                 Position candidate = AutonomousWorldTravelLegPolicy.GetCandidate(
                     player.CurrentPosition,
                     approach,
@@ -198,6 +209,41 @@ namespace Perpetuum.Services.Autonomous
 
         private void UpdateSurfaceTravel(GameActionContext context, TimeSpan elapsed)
         {
+            Player player = context.Actor.GetPlayerRobotFromZone();
+            if (player?.Zone == null || _target?.Zone == null || player.Zone.Id != _target.Zone.Id)
+            {
+                _navigation.Stop(context);
+                Status = AutonomousDestinationTravelStatus.Blocked;
+                return;
+            }
+            if (_target.IsInDockingRange(player))
+            {
+                _navigation.Stop(context);
+                Status = AutonomousDestinationTravelStatus.WaitingToDock;
+                return;
+            }
+
+            double targetDistance = AutonomousPositionTravelPolicy.Distance2D(
+                player.CurrentPosition,
+                _target.CurrentPosition);
+            if (AutonomousPositionTravelPolicy.HasMeaningfulProgress(
+                    _bestTargetDistance,
+                    targetDistance))
+            {
+                _bestTargetDistance = targetDistance;
+                _objectiveStallElapsed = TimeSpan.Zero;
+            }
+            else
+            {
+                _objectiveStallElapsed += elapsed;
+                if (_objectiveStallElapsed >= AutonomousPositionTravelPolicy.ObjectiveStallTimeout)
+                {
+                    _navigation.Stop(context);
+                    Status = AutonomousDestinationTravelStatus.Blocked;
+                    return;
+                }
+            }
+
             AutonomousNavigationStatus status = _navigation.Update(context, elapsed);
             if (status == AutonomousNavigationStatus.Arrived)
             {
