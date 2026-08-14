@@ -102,6 +102,56 @@ namespace Perpetuum.Tests.Services.Autonomous
         }
 
         [Fact]
+        public void UnavailableMissionOptionsAreRetriedAtConfiguredInterval()
+        {
+            var character = new CharacterState {IsDocked = true, DockingBaseEid = 100};
+            var observations = new MissionObservations();
+            var goals = new GoalStore();
+            var cargo = new CargoService();
+            var actions = new MissionActions(observations) {Available = false};
+            GameActionContext context = Context();
+            AutonomousMissionOptions options = Options();
+            AutonomousMissionController controller = Controller(
+                actions,
+                observations,
+                goals,
+                character,
+                cargo,
+                new RelocationService(cargo),
+                new UndockService(character),
+                new TravelService(character));
+
+            controller.Start(context, options);
+            Assert.Equal(
+                AutonomousMissionUpdateResult.Waiting,
+                controller.Update(context, options, TimeSpan.Zero));
+            Assert.Equal(1, actions.ObserveOptionsCalls);
+
+            Assert.Equal(
+                AutonomousMissionUpdateResult.Waiting,
+                controller.Update(context, options, TimeSpan.FromSeconds(4)));
+            Assert.Equal(1, actions.ObserveOptionsCalls);
+
+            Assert.Equal(
+                AutonomousMissionUpdateResult.Waiting,
+                controller.Update(context, options, TimeSpan.FromSeconds(1)));
+            Assert.Equal(2, actions.ObserveOptionsCalls);
+
+            actions.Available = true;
+            Assert.Equal(
+                AutonomousMissionUpdateResult.Waiting,
+                controller.Update(context, options, TimeSpan.FromSeconds(4)));
+            Assert.Equal(2, actions.ObserveOptionsCalls);
+            Assert.Equal(0, actions.StartCalls);
+
+            Assert.Equal(
+                AutonomousMissionUpdateResult.Acted,
+                controller.Update(context, options, TimeSpan.FromSeconds(1)));
+            Assert.Equal(3, actions.ObserveOptionsCalls);
+            Assert.Equal(1, actions.StartCalls);
+        }
+
+        [Fact]
         public void CombatMissionTravelsFightsAcrossRestartAndWaitsForAuthoritativeCredit()
         {
             var character = new CharacterState {IsDocked = true, DockingBaseEid = 100};
@@ -365,17 +415,25 @@ namespace Perpetuum.Tests.Services.Autonomous
 
             public int StartCalls { get; private set; }
             public int DeliverCalls { get; private set; }
+            public int ObserveOptionsCalls { get; private set; }
+            public bool Available { get; set; } = true;
 
             public MissionOptionsResult ObserveOptions(
                 GameActionContext context,
                 MissionLocationAction action)
             {
+                ObserveOptionsCalls++;
                 return new MissionOptionsResult(
                     1,
                     new Dictionary<string, object>(),
                     new[]
                     {
-                        new MissionAvailability(MissionCategory.Transport, 0, false, 1, false)
+                        new MissionAvailability(
+                            MissionCategory.Transport,
+                            0,
+                            false,
+                            Available ? 1 : 0,
+                            false)
                     });
             }
 

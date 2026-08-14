@@ -10,3 +10,6 @@ mentor/onboarding experience. All added gameplay automation is disabled by
 default.
 
 See [the Linux deployment and configuration guide](docs/linux.md).
+That guide also documents the external normal-protocol population provisioner
+used to create dedicated Population Lab characters without admin or SQL
+fixtures.

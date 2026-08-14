@@ -27,6 +27,7 @@ Releases/
 # graphify-dotnet generated output (regenerates on build)
 docs/graph/
 graphify-out/
+population-manifest*.json
 
 # Claude Code worktrees
 .claude/worktrees/

@@ -202,6 +202,73 @@ Set `PersistSnapshots` only after applying
 `SnapshotRetentionHours` and contain operational aggregates, not hidden world,
 market, mission, inventory, or character observations.
 
+### Legitimate population provisioning
+
+Population Lab hosts existing characters; it deliberately does not create
+them. The external `Perpetuum.PopulationProvisioner` tool creates one normal
+account and one normal school character per generated identity through the
+stock encrypted P36.8 relay protocol. It uses only `accountOpenCreate`,
+`signIn`, `characterWizardData`, `characterCreate`, `characterList`, and
+`signOut`. It has no database connection and never calls an admin handler.
+
+The tool requires positive race, school, major, and spark IDs and validates
+their relationships against the server's live character-wizard response before
+creation. It categorically rejects `schoolID == 0`: that value selects the
+special training/onboarding fixture with level-6 extensions and 10 million
+NIC, while a positive school ID follows the ordinary 20,000-NIC starter path.
+If an existing account contains any active character other than the expected
+generated nick, provisioning stops rather than repurposing it.
+
+Build the small client image and inspect a plan without connecting:
+
+```bash
+docker build --target provisioner \
+  --tag perpetuum-population-provisioner:p36.8 .
+
+docker run --rm perpetuum-population-provisioner:p36.8 \
+  --host 192.168.1.89 \
+  --port 17800 \
+  --count 4 \
+  --email-prefix lab-bot- \
+  --email-domain bots.invalid \
+  --nick-prefix LabBot \
+  --race-id 1 --school-id 1 --major-id 1 --spark-id 1 \
+  --dry-run
+```
+
+For an isolated development stack, keep the password and manifest outside the
+repository. The password is accepted only through an environment variable or
+a mounted password file; it and its protocol hash are never written to the
+manifest or command line.
+
+```bash
+mkdir -p /absolute/private/secrets /absolute/private/population
+openssl rand -hex \
+  -out /absolute/private/secrets/server2-bots-population.password 32
+chmod 600 /absolute/private/secrets/server2-bots-population.password
+
+docker run --rm --network host \
+  --user "$(id -u):$(id -g)" \
+  --volume /absolute/private/secrets:/secrets:ro,z \
+  --volume /absolute/private/population:/output:z \
+  perpetuum-population-provisioner:p36.8 \
+  --host 192.168.1.89 \
+  --port 17800 \
+  --count 4 \
+  --email-prefix lab-bot- \
+  --email-domain bots.invalid \
+  --nick-prefix LabBot \
+  --race-id 1 --school-id 1 --major-id 1 --spark-id 1 \
+  --password-file /secrets/server2-bots-population.password \
+  --manifest /output/server2-bots-population.json
+```
+
+The manifest is replaced atomically after every server-confirmed character, so
+an interrupted batch can be rerun safely. A rerun signs into each ordinary
+account, verifies the expected character through `characterList`, and reports
+its existing ID without creating another character. Treat the manifest as
+operational identity data even though it contains no credential.
+
 ## Shared gameplay actions
 
 Autonomous actors must use the same character-bound action services as client
@@ -373,6 +440,10 @@ configured extension only when the actor has the ordinary prerequisites,
 credits, and EP. Unsupported targets, missing cargo, unavailable missions, and
 insufficient progression resources become durable wait states. The alpha does
 not automatically abort unsupported or stalled missions.
+The first mission-options observation after startup is immediate. When no
+eligible option exists, subsequent observations honor `Mission.RetrySeconds`
+instead of polling on every host tick; accepted and running missions continue
+to receive their normal scheduled updates.
 
 Apply `database/overlays/010_ai_mission_goal.sql` before enabling this behavior.
 Combat missions additionally require overlays

@@ -328,6 +328,9 @@ namespace Perpetuum.Services.Autonomous
                 return LeaveDock(context, options, ref state, state.SourceEid, "travelling_to_mission_source");
             if (!DelayPassed(options.DockedDwellSeconds))
                 return AutonomousMissionUpdateResult.Waiting;
+            if (state.Phase == "waiting_for_mission" &&
+                _retryElapsed < TimeSpan.FromSeconds(options.RetrySeconds))
+                return AutonomousMissionUpdateResult.Waiting;
 
             MissionOptionsResult optionsResult = _missions.ObserveOptions(
                 context,
@@ -338,7 +341,10 @@ namespace Perpetuum.Services.Autonomous
                 state.Level,
                 options.AllowRandom);
             if (selected == null)
+            {
+                _retryElapsed = TimeSpan.Zero;
                 return Wait(ref state, "waiting_for_mission", "mission_unavailable");
+            }
             MissionStartResult started = _missions.Start(
                 context,
                 new MissionStartAction(state.Category, state.Level));
