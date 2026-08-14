@@ -100,8 +100,9 @@ entry experience while preserving the minimum stock-client bootstrap:
 - before first login, the server initializes the stock client's persisted Rookie Checklist trigger
   map as complete and acknowledges its Welcome screen. This silently unlocks ordinary UI controls
   without presenting or requiring the legacy checklist;
-- the client-facing profile reports the character as outside legacy training while the real
-  race/school values and server-side training restrictions remain unchanged;
+- the client-facing profile retains the character's truthful training identity. The stock client
+  requires it to expose the deployed terrain Assignments control; the completed legacy trigger
+  map unlocks the ordinary interface without falsely presenting the character as graduated;
 - character selection refreshes the running-assignment list after a two-second delay, with
   bounded retries so rapid selection cannot outrun asynchronous enrollment, but does not force a
   modal mission-start window over the client's Welcome flow;

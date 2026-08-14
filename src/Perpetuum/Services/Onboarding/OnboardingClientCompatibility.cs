@@ -41,21 +41,6 @@ namespace Perpetuum.Services.Onboarding
             Save(character, settings);
         }
 
-        public void PrepareClientProfile(
-            Character character,
-            IDictionary<string, object> profile)
-        {
-            if (character == null || character == Character.None)
-                throw new ArgumentNullException(nameof(character));
-            if (profile == null)
-                throw new ArgumentNullException(nameof(profile));
-
-            // This is deliberately client-facing only. Race/school and all server-side training
-            // restrictions remain unchanged until the replacement graduation flow runs.
-            if (character.IsInTraining())
-                profile[k.isInTraining] = false;
-        }
-
         public static bool ApplyReplacementOnboardingState(IDictionary<string, object> settings)
         {
             if (settings == null)
