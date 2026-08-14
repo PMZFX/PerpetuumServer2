@@ -81,6 +81,21 @@ namespace Perpetuum.Tests.Services.Actions
         }
 
         [Fact]
+        public void ItemSubmissionResultPreservesLegacyContainerPayload()
+        {
+            var payload = new Dictionary<string, object>
+            {
+                {k.eid, 100L},
+                {k.items, new Dictionary<string, object>()}
+            };
+
+            var result = new MissionItemSubmitResult(true, payload);
+
+            Assert.True(result.Succeeded);
+            Assert.Same(payload, result.ContainerPayload);
+        }
+
+        [Fact]
         public void ExtensionQuoteSeparatesAffordabilityFromExecution()
         {
             var quote = new ExtensionTrainingQuote(10, 1, 2, 200, 150, 0, 50, false);

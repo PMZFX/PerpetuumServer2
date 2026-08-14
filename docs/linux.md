@@ -420,26 +420,35 @@ wallets, price, capacity, and transactions. Missing supply or money leaves a
 durable wait state; nothing is spawned, reimbursed, or granted.
 
 The opt-in `mission` behavior provides the first progression loop. The client
-mission-options, start, delivery, and abort handlers and autonomous callers use
-the same typed, audited, character-bound mission service. Extension training
-is likewise shared; administrative exceptions come from the acting
-character's account access and never from `GameActionSource`.
+mission-options, start, delivery, abort, item-supply, and kiosk-item handlers
+and autonomous callers use the same typed, audited, character-bound mission
+service. Extension training is likewise shared; administrative exceptions
+come from the acting character's account access and never from
+`GameActionSource`.
 
 The alpha controller accepts configured mission options; random options remain
 disabled unless `Mission.AllowRandom` is explicitly enabled. It executes
-resolved `fetch_item` transport targets and the conservative combat sequence
+resolved `fetch_item` transport targets, `use_itemsupply`/`submit_item`
+structure targets, and the conservative combat sequence
 `reach_position`/`pop_npc`/`kill_definition`. It moves observed owned cargo
-through the normal relocation service, while field objectives use only the
+through the normal relocation service. Field objectives use only the
 definition, zone, position, and range present in the same target dictionary
-sent to the client. Ordinary movement, public teleport routing, target locks,
-weapons, ammunition, and mission processing remain authoritative. The mission
-controller never writes kill progress or completes a target itself; it waits
-for the mission engine to award ordinary rewards and mission EP.
+sent to the client; mission structures use their observed EID and map position
+plus the same fixed interaction distance enforced for players. Item-supply
+activation and kiosk submission then re-resolve the current player, structure,
+range, owned robot container, item, mission GUID, and transaction through the
+shared action service. Ordinary movement, public teleport routing, target
+locks, weapons, ammunition, and mission processing remain authoritative. The
+mission controller never writes target progress or completes a target itself;
+it waits for the mission engine to award ordinary rewards and mission EP.
 After a configured number of successes, the controller may quote and train a
 configured extension only when the actor has the ordinary prerequisites,
 credits, and EP. Unsupported targets, missing cargo, unavailable missions, and
 insufficient progression resources become durable wait states. The alpha does
-not automatically abort unsupported or stalled missions.
+not automatically abort unsupported or stalled missions. Structure actions are
+suppressed while the same authoritative target progress remains unchanged and
+are retried only after `Mission.RetrySeconds`; a restart may safely repeat an
+item-supply interaction because its in-world alarm is not durable.
 The first mission-options observation after startup is immediate. When no
 eligible option exists, subsequent observations honor `Mission.RetrySeconds`
 instead of polling on every host tick; accepted and running missions continue

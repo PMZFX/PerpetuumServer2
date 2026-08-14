@@ -152,6 +152,120 @@ namespace Perpetuum.Tests.Services.Autonomous
         }
 
         [Fact]
+        public void ItemSupplyAndKioskSubmissionUseAuthoritativeActionsWithoutDuplicateInteraction()
+        {
+            var character = new CharacterState {IsDocked = true, DockingBaseEid = 100};
+            var observations = new StructureMissionObservations();
+            var actions = new StructureMissionActions(observations);
+            var goals = new GoalStore();
+            var cargo = new StructureCargoService();
+            var world = new CombatPerception();
+            var positionTravel = new CombatPositionTravel(world);
+            GameActionContext context = Context();
+            AutonomousMissionOptions options = Options();
+            AutonomousMissionController controller = new AutonomousMissionController(
+                actions,
+                observations,
+                goals,
+                character,
+                new EquipmentService(),
+                cargo,
+                new RelocationService(new CargoService()),
+                new UndockService(character),
+                new TravelService(character),
+                positionTravel,
+                world,
+                new CombatService(),
+                new ExtensionService(),
+                new Audit());
+
+            controller.Start(context, options);
+            Assert.Equal(
+                AutonomousMissionUpdateResult.Acted,
+                controller.Update(context, options, TimeSpan.Zero));
+            Assert.False(character.IsDocked);
+
+            Assert.Equal(
+                AutonomousMissionUpdateResult.Travelling,
+                controller.Update(context, options, TimeSpan.FromSeconds(1)));
+            Assert.Equal(
+                AutonomousMissionUpdateResult.Acted,
+                controller.Update(context, options, TimeSpan.FromSeconds(1)));
+            Assert.Equal(1, actions.ItemSupplyCalls);
+
+            Assert.Equal(
+                AutonomousMissionUpdateResult.Waiting,
+                controller.Update(context, options, TimeSpan.FromSeconds(1)));
+            Assert.Equal(1, actions.ItemSupplyCalls);
+
+            observations.Stage = StructureMissionStage.Submit;
+            cargo.HasMissionItem = true;
+            Assert.Equal(
+                AutonomousMissionUpdateResult.Acted,
+                controller.Update(context, options, TimeSpan.FromSeconds(1)));
+            Assert.Equal(1, actions.SubmitCalls);
+            Assert.Equal(700, actions.SubmittedItemEid);
+
+            Assert.Equal(
+                AutonomousMissionUpdateResult.Travelling,
+                controller.Update(context, options, TimeSpan.Zero));
+            Assert.Equal(
+                AutonomousMissionUpdateResult.Travelling,
+                controller.Update(context, options, TimeSpan.FromSeconds(1)));
+            Assert.Equal(
+                AutonomousMissionUpdateResult.Complete,
+                controller.Update(context, options, TimeSpan.Zero));
+            Assert.Equal(1, goals.State.CompletedCount);
+            Assert.Equal(0, actions.AbortCalls);
+        }
+
+        [Fact]
+        public void StructureNavigationFailureReturnsToSourceBeforeRetryingObjective()
+        {
+            var character = new CharacterState {IsDocked = false, DockingBaseEid = 100};
+            var observations = new StructureMissionObservations();
+            var actions = new StructureMissionActions(observations);
+            var goals = new GoalStore();
+            var world = new CombatPerception();
+            GameActionContext context = Context();
+            AutonomousMissionOptions options = Options();
+            AutonomousMissionController controller = new AutonomousMissionController(
+                actions,
+                observations,
+                goals,
+                character,
+                new EquipmentService(),
+                new StructureCargoService(),
+                new RelocationService(new CargoService()),
+                new UndockService(character),
+                new TravelService(character),
+                new FailingPositionTravel(),
+                world,
+                new CombatService(),
+                new ExtensionService(),
+                new Audit());
+
+            controller.Start(context, options);
+            Assert.Equal(
+                AutonomousMissionUpdateResult.Travelling,
+                controller.Update(context, options, TimeSpan.Zero));
+            Assert.Equal("mission_structure_returning", goals.State.Phase);
+            Assert.Equal(100, goals.State.TargetEid);
+            Assert.Equal(0, actions.ItemSupplyCalls);
+
+            Assert.Equal(
+                AutonomousMissionUpdateResult.Travelling,
+                controller.Update(context, options, TimeSpan.FromSeconds(1)));
+            Assert.True(character.IsDocked);
+            Assert.Equal(
+                AutonomousMissionUpdateResult.Waiting,
+                controller.Update(context, options, TimeSpan.Zero));
+            Assert.Equal("mission_structure_returning", goals.State.Phase);
+            Assert.Equal(100, goals.State.TargetEid);
+            Assert.Equal(0, actions.ItemSupplyCalls);
+        }
+
+        [Fact]
         public void CombatMissionTravelsFightsAcrossRestartAndWaitsForAuthoritativeCredit()
         {
             var character = new CharacterState {IsDocked = true, DockingBaseEid = 100};
@@ -284,8 +398,8 @@ namespace Perpetuum.Tests.Services.Autonomous
         }
 
         private static AutonomousMissionController Controller(
-            MissionActions actions,
-            MissionObservations observations,
+            IMissionActionService actions,
+            IAutonomousMissionObservationService observations,
             GoalStore goals,
             CharacterState character,
             CargoService cargo,
@@ -457,6 +571,16 @@ namespace Perpetuum.Tests.Services.Autonomous
             {
                 throw new InvalidOperationException("The alpha controller must not abort automatically.");
             }
+
+            public IDictionary<string, object> UseItemSupply(
+                GameActionContext context,
+                MissionItemSupplyAction action) =>
+                throw new InvalidOperationException("This transport fixture has no item-supply target.");
+
+            public MissionItemSubmitResult SubmitItem(
+                GameActionContext context,
+                MissionItemSubmitAction action) =>
+                throw new InvalidOperationException("This transport fixture has no kiosk target.");
         }
 
         private sealed class GoalStore : IAutonomousMissionGoalStore
@@ -768,6 +892,134 @@ namespace Perpetuum.Tests.Services.Autonomous
 
             public void Deliver(GameActionContext context, MissionGuidAction action) => DeliverCalls++;
             public void Abort(GameActionContext context, MissionGuidAction action) => AbortCalls++;
+
+            public IDictionary<string, object> UseItemSupply(
+                GameActionContext context,
+                MissionItemSupplyAction action) =>
+                throw new InvalidOperationException("Combat missions do not use item supplies.");
+
+            public MissionItemSubmitResult SubmitItem(
+                GameActionContext context,
+                MissionItemSubmitAction action) =>
+                throw new InvalidOperationException("Combat missions do not submit kiosk items.");
+        }
+
+        private enum StructureMissionStage
+        {
+            Supply,
+            Submit,
+            Finished
+        }
+
+        private sealed class StructureMissionObservations : IAutonomousMissionObservationService
+        {
+            public Guid Guid { get; } = Guid.NewGuid();
+            public StructureMissionStage Stage { get; set; }
+
+            public IReadOnlyList<AutonomousMissionSnapshot> ObserveRunning(GameActionContext context)
+            {
+                if (Stage == StructureMissionStage.Finished)
+                    return Array.Empty<AutonomousMissionSnapshot>();
+                bool supply = Stage == StructureMissionStage.Supply;
+                return new[]
+                {
+                    new AutonomousMissionSnapshot(
+                        Guid,
+                        30,
+                        MissionCategory.Transport,
+                        0,
+                        100,
+                        DateTime.UtcNow.AddHours(1),
+                        new[]
+                        {
+                            new AutonomousMissionTargetSnapshot(
+                                supply ? 40 : 41,
+                                supply
+                                    ? MissionTargetType.use_itemsupply
+                                    : MissionTargetType.submit_item,
+                                supply ? 0 : 1,
+                                true,
+                                false,
+                                0,
+                                300,
+                                2,
+                                supply ? 900 : 901,
+                                8,
+                                new Position(100, 100),
+                                0)
+                        })
+                };
+            }
+
+            public AutonomousMissionCompletion ObserveCompletion(
+                GameActionContext context,
+                Guid missionGuid) =>
+                Stage == StructureMissionStage.Finished && missionGuid == Guid
+                    ? new AutonomousMissionCompletion(Guid, true, true)
+                    : null;
+        }
+
+        private sealed class StructureMissionActions : IMissionActionService
+        {
+            private readonly StructureMissionObservations _observations;
+
+            public StructureMissionActions(StructureMissionObservations observations)
+            {
+                _observations = observations;
+            }
+
+            public int ItemSupplyCalls { get; private set; }
+            public int SubmitCalls { get; private set; }
+            public int AbortCalls { get; private set; }
+            public long SubmittedItemEid { get; private set; }
+
+            public MissionOptionsResult ObserveOptions(
+                GameActionContext context,
+                MissionLocationAction action) =>
+                throw new InvalidOperationException("A mission is already running.");
+
+            public MissionStartResult Start(GameActionContext context, MissionStartAction action) =>
+                throw new InvalidOperationException("A mission is already running.");
+
+            public void Deliver(GameActionContext context, MissionGuidAction action) =>
+                throw new InvalidOperationException("This mission completes in the field.");
+
+            public void Abort(GameActionContext context, MissionGuidAction action) => AbortCalls++;
+
+            public IDictionary<string, object> UseItemSupply(
+                GameActionContext context,
+                MissionItemSupplyAction action)
+            {
+                Assert.Equal(900, action.StructureEid);
+                ItemSupplyCalls++;
+                return new Dictionary<string, object> {{k.eid, action.StructureEid}};
+            }
+
+            public MissionItemSubmitResult SubmitItem(
+                GameActionContext context,
+                MissionItemSubmitAction action)
+            {
+                Assert.Equal(901, action.StructureEid);
+                Assert.Equal(_observations.Guid, action.MissionGuid);
+                SubmittedItemEid = action.ItemEid;
+                SubmitCalls++;
+                _observations.Stage = StructureMissionStage.Finished;
+                return new MissionItemSubmitResult(true, new Dictionary<string, object>());
+            }
+        }
+
+        private sealed class StructureCargoService : IAutonomousCargoService
+        {
+            public bool HasMissionItem { get; set; }
+
+            public AutonomousCargoSnapshot Observe(GameActionContext context) =>
+                new AutonomousCargoSnapshot(
+                    600,
+                    100,
+                    HasMissionItem ? 2 : 0,
+                    HasMissionItem
+                        ? new[] {new AutonomousCargoItemSnapshot(700, 300, 2, 1, false)}
+                        : Array.Empty<AutonomousCargoItemSnapshot>());
         }
 
         private sealed class CombatPerception : IAutonomousPerceptionService
@@ -814,6 +1066,36 @@ namespace Perpetuum.Tests.Services.Autonomous
                 Status = AutonomousPositionTravelStatus.Arrived;
                 return Status;
             }
+
+            public void Stop(GameActionContext context)
+            {
+                Status = AutonomousPositionTravelStatus.Idle;
+            }
+        }
+
+        private sealed class FailingPositionTravel : IAutonomousPositionTravelService
+        {
+            public AutonomousPositionTravelStatus Status { get; private set; } =
+                AutonomousPositionTravelStatus.Idle;
+            public int TargetZoneId { get; private set; }
+            public Position TargetPosition { get; private set; }
+
+            public bool TryStart(
+                GameActionContext context,
+                int targetZoneId,
+                Position targetPosition,
+                double targetRange,
+                double throttle)
+            {
+                TargetZoneId = targetZoneId;
+                TargetPosition = targetPosition;
+                Status = AutonomousPositionTravelStatus.RouteUnavailable;
+                return false;
+            }
+
+            public AutonomousPositionTravelStatus Update(
+                GameActionContext context,
+                TimeSpan elapsed) => Status;
 
             public void Stop(GameActionContext context)
             {
