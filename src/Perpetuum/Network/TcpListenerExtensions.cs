@@ -28,7 +28,14 @@ namespace Perpetuum.Network
             }
             catch (ObjectDisposedException)
             {
-
+                // TcpListener.Stop() disposes the listening socket while an
+                // asynchronous accept is outstanding.
+            }
+            catch (SocketException ex) when (ex.SocketErrorCode is
+                SocketError.OperationAborted or SocketError.Interrupted)
+            {
+                // Closing a listener cancels its pending accept on Linux. This
+                // is the expected shutdown path, not a server fault.
             }
             catch (Exception ex)
             {

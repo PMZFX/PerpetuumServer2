@@ -97,7 +97,7 @@ namespace Perpetuum.Host
 
             Logger.Info("--------------------------------");
             Logger.Info("");
-            Logger.Info($"      dev restart requested ({(int)delay.TotalSeconds}s)");
+            Logger.Info($"      shutdown requested ({(int)delay.TotalSeconds}s)");
             Logger.Info("");
             Logger.Info("--------------------------------");
         }
