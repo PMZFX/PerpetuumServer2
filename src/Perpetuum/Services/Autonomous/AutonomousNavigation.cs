@@ -37,6 +37,41 @@ namespace Perpetuum.Services.Autonomous
         void Reset();
     }
 
+    public static class AutonomousNavigationPathPolicy
+    {
+        public const int SearchMargin = 48;
+        public const int MaximumPathLength = 256;
+
+        public static Point[] FindLocalPath(
+            Point start,
+            Point end,
+            int zoneWidth,
+            int zoneHeight,
+            Func<int, int, bool> isWalkable)
+        {
+            if (zoneWidth <= 0)
+                throw new ArgumentOutOfRangeException(nameof(zoneWidth));
+            if (zoneHeight <= 0)
+                throw new ArgumentOutOfRangeException(nameof(zoneHeight));
+            if (isWalkable == null)
+                throw new ArgumentNullException(nameof(isWalkable));
+
+            int minX = Math.Max(0, Math.Min(start.X, end.X) - SearchMargin);
+            int minY = Math.Max(0, Math.Min(start.Y, end.Y) - SearchMargin);
+            int maxX = Math.Min(zoneWidth - 1, Math.Max(start.X, end.X) + SearchMargin);
+            int maxY = Math.Min(zoneHeight - 1, Math.Max(start.Y, end.Y) + SearchMargin);
+
+            var finder = new AStarFinder(Heuristic.Chebyshev, (x, y) =>
+                x >= minX && x <= maxX && y >= minY && y <= maxY && isWalkable(x, y));
+            Point[] path = finder.FindPath(start, end);
+            if (path != null && path.Length == 0 && start == end)
+                path = new[] { start };
+            return path == null || path.Length == 0 || path.Length > MaximumPathLength
+                ? null
+                : path;
+        }
+    }
+
     /// <summary>
     /// Follows adjacent A* cells by producing only player steering input. It does
     /// not move the unit directly, so the normal movement simulation remains the
@@ -132,8 +167,6 @@ namespace Perpetuum.Services.Autonomous
     {
         public const double MaximumStartDistance = 48;
 
-        private const int SearchMargin = 8;
-        private const int MaxPathLength = 256;
         private const int MaxReplans = 2;
 
         private readonly IMovementInputService _movementInputService;
@@ -219,17 +252,13 @@ namespace Perpetuum.Services.Autonomous
         {
             Point start = new Point(player.CurrentPosition.intX, player.CurrentPosition.intY);
             Point end = new Point(_destination.intX, _destination.intY);
-            int minX = Math.Max(0, Math.Min(start.X, end.X) - SearchMargin);
-            int minY = Math.Max(0, Math.Min(start.Y, end.Y) - SearchMargin);
-            int maxX = Math.Min(player.Zone.Size.Width - 1, Math.Max(start.X, end.X) + SearchMargin);
-            int maxY = Math.Min(player.Zone.Size.Height - 1, Math.Max(start.Y, end.Y) + SearchMargin);
-
-            var finder = new AStarFinder(Heuristic.Chebyshev, (x, y) =>
-                x >= minX && x <= maxX && y >= minY && y <= maxY && player.IsWalkable(x, y));
-            Point[] path = finder.FindPath(start, end);
-            if (path != null && path.Length == 0 && start == end)
-                path = new[] { start };
-            if (path == null || path.Length == 0 || path.Length > MaxPathLength)
+            Point[] path = AutonomousNavigationPathPolicy.FindLocalPath(
+                start,
+                end,
+                player.Zone.Size.Width,
+                player.Zone.Size.Height,
+                player.IsWalkable);
+            if (path == null)
             {
                 _follower = null;
                 return false;
