@@ -1,8 +1,8 @@
-# Native Linux P31 server
+# Native Linux Server2 P36.8
 
 ## Scope
 
-This release line ports the five headless P31 projects to SDK-style .NET 10:
+This release line makes the five headless Server2 projects portable on .NET 8:
 
 1. `Perpetuum.ExportedTypes`
 2. `Perpetuum`
@@ -10,7 +10,7 @@ This release line ports the five headless P31 projects to SDK-style .NET 10:
 4. `Perpetuum.Bootstrapper`
 5. `Perpetuum.Server`
 
-It preserves the P31 client protocol and gameplay behavior. The WPF AdminTool
+It preserves the P36.8 client protocol and gameplay behavior. The WPF AdminTool
 and Windows Service host remain Windows-only and are not part of the Linux
 dependency graph.
 
@@ -19,7 +19,8 @@ dependency graph.
 The repository does not redistribute Perpetuum's client or dedicated-server
 runtime assets. A working deployment needs:
 
-- a matching P31 `perpetuumsa` SQL Server database initialized from OPDB;
+- a P36.8 `perpetuumsa` SQL Server database built from pinned OPDB P36.7 plus
+  the three Server2 P36.8 migrations;
 - the legitimately acquired dedicated-server runtime data, including
   `layers`, `customDictionary`, and `plantrules`; and
 - a local `perpetuum.ini` containing the listener and database settings.
@@ -34,8 +35,8 @@ Keep credentials in a local ignored file or secret store; never commit
 From the repository root:
 
 ```bash
-docker build --tag perpetuum-server:linux-p31 .
-docker run --rm perpetuum-server:linux-p31 --help
+docker build --tag perpetuum-server2:linux-p36.8 .
+docker run --rm perpetuum-server2:linux-p36.8 --help
 ```
 
 The build uses the SDK and runtime image digests recorded in `Dockerfile` and
@@ -47,7 +48,7 @@ The console host reads `/game/perpetuum.ini` by default. A minimal shape is:
 
 ```json
 {
-  "ListenerPort": 17700,
+  "ListenerPort": 17900,
   "EnableUpnp": false,
   "ConnectionString": "Server=database,1433;Database=perpetuumsa;User ID=sa;Password=CHANGE_ME;Encrypt=True;TrustServerCertificate=True",
   "PersonalConfig": "startup_standalone"
@@ -68,12 +69,12 @@ docker run --detach \
   --name perpetuum-server \
   --network perpetuum \
   --user "$(id -u):$(id -g)" \
-  --publish 17700-17759:17700-17759 \
-  --volume /absolute/path/to/p31-runtime:/game:Z \
-  perpetuum-server:linux-p31
+  --publish 17900-17959:17900-17959 \
+  --volume /absolute/path/to/p36.8-runtime:/game:Z \
+  perpetuum-server2:linux-p36.8
 ```
 
-P31 assigns the relay to `17700` and one sequential listener to each of its 59
+P36.8 assigns the relay to `17900` and one sequential listener to each of its 59
 enabled zones. A database with a different enabled-zone count may require a
 different upper port bound. Linux host networking is also suitable when SQL
 Server and the game host are intentionally managed on the same machine.
@@ -82,7 +83,7 @@ Concurrent development servers must not share a writable runtime-data tree or
 game database. Give each stack its own Docker network, SQL volume/database, and
 runtime-data copy. Set the second stack's `ListenerPort` to a non-overlapping
 range such as `17800`, then publish `17800-17859:17800-17859`. Do not merely
-remap host port `17800` to an internal relay on `17700`: zone handoff responses
+remap a new host range to an internal relay on `17900`: zone handoff responses
 advertise the sequential ports selected from `ListenerPort`, so the internal
 and published ranges must agree. Read-only dedicated-server assets may be
 shared when they are mounted separately from the writable terrain layers and
@@ -94,7 +95,7 @@ Follow startup and verify the terminal state:
 docker logs --follow perpetuum-server
 ```
 
-A successful P31 boot initializes the database connection, loads zone 140,
+A successful P36.8 boot initializes the database connection, loads zone 140,
 runs consistency checks, and reports:
 
 ```text
@@ -206,7 +207,7 @@ market, mission, inventory, or character observations.
 Autonomous actors must use the same character-bound action services as client
 request handlers. Production refining, prototyping, research, calibration-line
 creation, and mass production expose typed quote and execute operations through
-this boundary. The P31 `productionResearchQuery`, `productionResearch`,
+this boundary. The P36.8 `productionResearchQuery`, `productionResearch`,
 `productionCPRGInfo`, `productionLineCalibrate`,
 `productionQueryLineNextRound`, and `productionLineStart` handlers are protocol
 adapters over those services and retain their existing response dictionaries.
@@ -484,7 +485,7 @@ That committed quantity survives restart while normal procurement, research,
 refining, calibration, and production run. Finished output waits when the bid
 disappears; it is never dumped or listed speculatively. Immediately before a
 sale, the controller re-queries the real bid and executes the same audited
-`marketCreateSellOrder` action used by P31 clients. The market mutation and
+`marketCreateSellOrder` action used by P36.8 clients. The market mutation and
 cleared demand commitment share one database transaction, so restart cannot
 replay a committed sale. Production output may be sold directly from the
 character's public-container root through that shared action; item ownership,
@@ -677,7 +678,7 @@ player has chosen to visit; they do not reveal prices. Commodity values are
 entity-default names, not numeric server internals. Apply
 `database/overlays/005_ai_trade_state.sql` before enabling it. The overlay
 creates durable shipment state and updates the earlier market-memory location
-constraint so zone ID `0`, which is valid in P31, can be observed. A minimal
+constraint so zone ID `0`, which is valid in P36.8, can be observed. A minimal
 shape is:
 
 ```json
@@ -1026,24 +1027,27 @@ Steam supplies and launches the client but is not the private-server login
 mechanism.
 
 Normal registration is controlled by `dbo.serverinfo.isopen`. Keep
-`isbroadcast` disabled for a private development instance. The P31
+`isbroadcast` disabled for a private development instance. The P36.8
 `accountOpenCreate` handler creates normal accounts and enforces one creation
 per relay session.
 
 ## Validated baseline
 
-The `linux-p31` baseline has been exercised against an isolated exact-P31
-database and runtime:
+The `linux-p36.8` baseline has been exercised against an isolated database and
+runtime assembled from exact upstream commits:
 
-- all 40 P31 database patch calls applied;
-- 291 tables and 6,232 entity defaults passed the recorded invariants;
+- 44 manifest patches, eight P35.10 increments, 56 P36.7 scripts, and three
+  P36.8 migrations applied in deterministic order;
+- all 17 project overlays applied twice without duplication;
+- 332 tables and 6,688 entity defaults passed the recorded invariants;
+- the complete .NET 8 Linux suite passed 379/379;
 - all 59 enabled zones loaded and reached `Online`;
 - relay and zone listeners accepted stock-client connections;
 - login, character creation, market purchase, undock, movement, dock, and
   clean disconnect succeeded; and
 - accounts and characters persisted across a controlled server restart.
 
-Remaining `System.Drawing.Common` analyzer warnings belong to optional
-debug/admin bitmap handlers, not normal server startup. The legacy Rijndael
-zone-ticket implementation remains in place to preserve client wire
-compatibility until a dedicated protocol test covers its replacement.
+The server image builds with portable SkiaSharp geometry and no runtime
+`System.Drawing.Common` dependency. The legacy Rijndael zone-ticket
+implementation remains in place to preserve client wire compatibility until a
+dedicated protocol test covers its replacement.
