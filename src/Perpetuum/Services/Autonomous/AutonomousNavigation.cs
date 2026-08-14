@@ -41,7 +41,7 @@ namespace Perpetuum.Services.Autonomous
     public static class AutonomousNavigationPathPolicy
     {
         public const int SearchMargin = 48;
-        public const int MaximumPathLength = 256;
+        public const int MaximumPathLength = 384;
 
         public static Point[] FindLocalPath(
             Point start,

@@ -25,6 +25,7 @@ namespace Perpetuum.Tests.Services.Autonomous
             Assert.Equal(end, path.Last());
             Assert.Contains(path, point => point.Y < 20 || point.Y > 80);
             Assert.Equal(48, AutonomousNavigationPathPolicy.SearchMargin);
+            Assert.Equal(384, AutonomousNavigationPathPolicy.MaximumPathLength);
         }
 
         [Fact]
