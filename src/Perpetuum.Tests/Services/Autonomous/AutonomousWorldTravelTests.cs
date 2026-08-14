@@ -21,7 +21,7 @@ namespace Perpetuum.Tests.Services.Autonomous
 
             Assert.InRange(current.TotalDistance2D(candidate), 35.9, 36.1);
             Assert.True(candidate.TotalDistance2D(destination) < current.TotalDistance2D(destination));
-            Assert.True(current.TotalDistance2D(candidate) < AutonomousNavigationService.MaximumStartDistance);
+            Assert.True(current.TotalDistance2D(candidate) < AutonomousNavigationService.MaximumLocalLegDistance);
         }
 
         [Fact]
@@ -164,7 +164,7 @@ namespace Perpetuum.Tests.Services.Autonomous
             Assert.False(AutonomousPositionTravelPolicy.HasMeaningfulProgress(100, 99.76));
             Assert.False(AutonomousPositionTravelPolicy.HasMeaningfulProgress(100, 105));
             Assert.Equal(
-                TimeSpan.FromSeconds(30),
+                TimeSpan.FromSeconds(90),
                 AutonomousPositionTravelPolicy.ObjectiveStallTimeout);
         }
 

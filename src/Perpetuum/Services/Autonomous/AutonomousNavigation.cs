@@ -165,7 +165,8 @@ namespace Perpetuum.Services.Autonomous
 
     public sealed class AutonomousNavigationService : IAutonomousNavigationService
     {
-        public const double MaximumStartDistance = 48;
+        public const double MaximumStartDistance = 256;
+        public const double MaximumLocalLegDistance = 48;
 
         private const int MaxReplans = 2;
 

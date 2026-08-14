@@ -685,7 +685,7 @@ namespace Perpetuum.Tests.Services.Autonomous
             options.Validate(12);
             Assert.True(
                 AutonomousMiningSurveyPolicy.GetMaximumLegDistance(options.SurveyStepDistance) <
-                AutonomousNavigationService.MaximumStartDistance);
+                AutonomousNavigationService.MaximumLocalLegDistance);
         }
 
         [Fact]

@@ -34,7 +34,7 @@ namespace Perpetuum.Services.Autonomous
     public static class AutonomousPositionTravelPolicy
     {
         public const double MeaningfulProgressDistance = 0.25;
-        public static readonly TimeSpan ObjectiveStallTimeout = TimeSpan.FromSeconds(30);
+        public static readonly TimeSpan ObjectiveStallTimeout = TimeSpan.FromSeconds(90);
 
         public static bool HasArrived(
             int currentZoneId,
@@ -126,6 +126,7 @@ namespace Perpetuum.Services.Autonomous
         private double _throttle;
         private int _legCount;
         private int _legAttempt;
+        private bool _directRouteAttempted;
         private double _bestTargetDistance = double.PositiveInfinity;
         private TimeSpan _objectiveStallElapsed;
 
@@ -165,6 +166,7 @@ namespace Perpetuum.Services.Autonomous
             _throttle = throttle;
             _bestTargetDistance = double.PositiveInfinity;
             _objectiveStallElapsed = TimeSpan.Zero;
+            _directRouteAttempted = false;
 
             Player player = context.Actor.GetPlayerRobotFromZone();
             if (player?.Zone == null)
@@ -200,6 +202,7 @@ namespace Perpetuum.Services.Autonomous
             _targetRange = 0;
             _legCount = 0;
             _legAttempt = 0;
+            _directRouteAttempted = false;
             _bestTargetDistance = double.PositiveInfinity;
             _objectiveStallElapsed = TimeSpan.Zero;
             Status = AutonomousPositionTravelStatus.Idle;
@@ -257,17 +260,27 @@ namespace Perpetuum.Services.Autonomous
                 return false;
             }
 
+            Position approach = AutonomousPositionTravelPolicy.FindWalkableApproach(
+                                    player.CurrentPosition,
+                                    TargetPosition,
+                                    _targetRange,
+                                    player.IsWalkable) ??
+                                AutonomousWorldTravelLegPolicy.GetApproachPosition(
+                                    player.CurrentPosition,
+                                    TargetPosition,
+                                    _targetRange);
+            if (!_directRouteAttempted)
+            {
+                _directRouteAttempted = true;
+                if (_navigation.TryStart(context, approach, _throttle))
+                {
+                    Status = AutonomousPositionTravelStatus.SurfaceTravel;
+                    return true;
+                }
+            }
+
             while (_legAttempt < AutonomousWorldTravelLegPolicy.CandidateCount)
             {
-                Position approach = AutonomousPositionTravelPolicy.FindWalkableApproach(
-                                        player.CurrentPosition,
-                                        TargetPosition,
-                                        _targetRange,
-                                        player.IsWalkable) ??
-                                    AutonomousWorldTravelLegPolicy.GetApproachPosition(
-                                        player.CurrentPosition,
-                                        TargetPosition,
-                                        _targetRange);
                 Position candidate = AutonomousWorldTravelLegPolicy.GetCandidate(
                     player.CurrentPosition,
                     approach,
@@ -331,6 +344,7 @@ namespace Perpetuum.Services.Autonomous
                 _navigation.Stop(context);
                 _legCount++;
                 _legAttempt = 0;
+                _directRouteAttempted = false;
                 BeginSurfaceLeg(context);
             }
             else if (status == AutonomousNavigationStatus.Blocked ||

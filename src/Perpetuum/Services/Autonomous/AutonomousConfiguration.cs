@@ -845,8 +845,8 @@ namespace Perpetuum.Services.Autonomous
             if (MaxSurveySites < 0 || MaxSurveySites > 128)
                 throw new InvalidOperationException($"Autonomous mining survey sites for character {characterId} must be between 0 and 128.");
             double maximumSurveyLeg = AutonomousMiningSurveyPolicy.GetMaximumLegDistance(SurveyStepDistance);
-            if (maximumSurveyLeg > AutonomousNavigationService.MaximumStartDistance)
-                throw new InvalidOperationException($"Autonomous mining survey legs for character {characterId} must remain within {AutonomousNavigationService.MaximumStartDistance} terrain units.");
+            if (maximumSurveyLeg > AutonomousNavigationService.MaximumLocalLegDistance)
+                throw new InvalidOperationException($"Autonomous mining survey legs for character {characterId} must remain within {AutonomousNavigationService.MaximumLocalLegDistance} terrain units.");
             if (Threat == null)
                 throw new InvalidOperationException($"Autonomous mining threat options for character {characterId} cannot be null.");
             Threat.Validate(characterId);

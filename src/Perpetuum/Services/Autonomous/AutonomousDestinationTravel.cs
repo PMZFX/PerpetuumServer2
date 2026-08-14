@@ -45,6 +45,7 @@ namespace Perpetuum.Services.Autonomous
         private double _throttle;
         private int _legCount;
         private int _legAttempt;
+        private bool _directRouteAttempted;
         private double _bestTargetDistance = double.PositiveInfinity;
         private TimeSpan _objectiveStallElapsed;
 
@@ -79,6 +80,7 @@ namespace Perpetuum.Services.Autonomous
             _target = _dockingBases.GetDockingBase(targetBaseEid);
             _bestTargetDistance = double.PositiveInfinity;
             _objectiveStallElapsed = TimeSpan.Zero;
+            _directRouteAttempted = false;
             if (_target?.Zone == null)
             {
                 Status = AutonomousDestinationTravelStatus.BaseUnavailable;
@@ -127,6 +129,7 @@ namespace Perpetuum.Services.Autonomous
             TargetBaseEid = 0;
             _legCount = 0;
             _legAttempt = 0;
+            _directRouteAttempted = false;
             _bestTargetDistance = double.PositiveInfinity;
             _objectiveStallElapsed = TimeSpan.Zero;
             Status = AutonomousDestinationTravelStatus.Idle;
@@ -180,18 +183,28 @@ namespace Perpetuum.Services.Autonomous
                 return false;
             }
 
+            double range = Math.Max(0.75, _target.DockingRange * 0.8);
+            Position approach = AutonomousPositionTravelPolicy.FindWalkableApproach(
+                                    player.CurrentPosition,
+                                    _target.CurrentPosition,
+                                    range,
+                                    player.IsWalkable) ??
+                                AutonomousWorldTravelLegPolicy.GetApproachPosition(
+                                    player.CurrentPosition,
+                                    _target.CurrentPosition,
+                                    range);
+            if (!_directRouteAttempted)
+            {
+                _directRouteAttempted = true;
+                if (_navigation.TryStart(context, approach, _throttle))
+                {
+                    Status = AutonomousDestinationTravelStatus.SurfaceTravel;
+                    return true;
+                }
+            }
+
             while (_legAttempt < AutonomousWorldTravelLegPolicy.CandidateCount)
             {
-                double range = Math.Max(0.75, _target.DockingRange * 0.8);
-                Position approach = AutonomousPositionTravelPolicy.FindWalkableApproach(
-                                        player.CurrentPosition,
-                                        _target.CurrentPosition,
-                                        range,
-                                        player.IsWalkable) ??
-                                    AutonomousWorldTravelLegPolicy.GetApproachPosition(
-                                        player.CurrentPosition,
-                                        _target.CurrentPosition,
-                                        range);
                 Position candidate = AutonomousWorldTravelLegPolicy.GetCandidate(
                     player.CurrentPosition,
                     approach,
@@ -250,6 +263,7 @@ namespace Perpetuum.Services.Autonomous
                 _navigation.Stop(context);
                 _legCount++;
                 _legAttempt = 0;
+                _directRouteAttempted = false;
                 BeginSurfaceLeg(context);
             }
             else if (status == AutonomousNavigationStatus.Blocked ||
