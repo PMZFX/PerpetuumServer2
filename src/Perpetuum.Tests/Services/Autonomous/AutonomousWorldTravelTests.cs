@@ -167,5 +167,65 @@ namespace Perpetuum.Tests.Services.Autonomous
                 TimeSpan.FromSeconds(30),
                 AutonomousPositionTravelPolicy.ObjectiveStallTimeout);
         }
+
+        [Fact]
+        public void PositionTravelSelectsAWalkableCellInsideTheInteractionCircle()
+        {
+            var current = new Position(810.5, 948.5);
+            var target = new Position(800.5, 948.5);
+
+            Position? approach = AutonomousPositionTravelPolicy.FindWalkableApproach(
+                current,
+                target,
+                2.4,
+                (x, y) => !(x == 800 && y == 948));
+
+            Assert.True(approach.HasValue);
+            Assert.Equal(new Position(802.5, 948.5), approach.Value);
+            Assert.InRange(
+                AutonomousPositionTravelPolicy.Distance2D(approach.Value, target),
+                0,
+                2.4);
+        }
+
+        [Fact]
+        public void PositionTravelRejectsUnwalkableInteractionCells()
+        {
+            var current = new Position(810.5, 948.5);
+            var target = new Position(800.5, 948.5);
+
+            Position? approach = AutonomousPositionTravelPolicy.FindWalkableApproach(
+                current,
+                target,
+                2.4,
+                (x, y) => x == 798 && y == 948);
+
+            Assert.True(approach.HasValue);
+            Assert.Equal(new Position(798.5, 948.5), approach.Value);
+            Assert.Null(AutonomousPositionTravelPolicy.FindWalkableApproach(
+                current,
+                target,
+                2.4,
+                (x, y) => false));
+        }
+
+        [Fact]
+        public void PositionTravelUsesFractionalTargetCoordinatesForArrival()
+        {
+            var target = new Position(800.5, 948.5);
+
+            Assert.True(AutonomousPositionTravelPolicy.HasArrived(
+                0,
+                new Position(802.5, 948.5),
+                0,
+                target,
+                2.4));
+            Assert.False(AutonomousPositionTravelPolicy.HasArrived(
+                0,
+                new Position(803, 948.5),
+                0,
+                target,
+                2.4));
+        }
     }
 }

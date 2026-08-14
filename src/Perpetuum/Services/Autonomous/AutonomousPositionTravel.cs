@@ -46,7 +46,7 @@ namespace Perpetuum.Services.Autonomous
             if (double.IsNaN(arrivalRange) || double.IsInfinity(arrivalRange) || arrivalRange <= 0)
                 throw new ArgumentOutOfRangeException(nameof(arrivalRange));
             return currentZoneId == targetZoneId &&
-                   currentPosition.TotalDistance2D(targetPosition) <= arrivalRange;
+                   Distance2D(currentPosition, targetPosition) <= arrivalRange;
         }
 
         public static bool HasMeaningfulProgress(double bestDistance, double currentDistance)
@@ -56,6 +56,57 @@ namespace Perpetuum.Services.Autonomous
                 throw new ArgumentOutOfRangeException();
             return double.IsPositiveInfinity(bestDistance) ||
                    currentDistance <= bestDistance - MeaningfulProgressDistance;
+        }
+
+        /// <summary>
+        /// Selects the closest ordinary walkable cell center that is already
+        /// inside an objective's interaction circle. The target itself may be
+        /// occupied by a structure or unit, so surface travel must approach a
+        /// usable neighboring cell rather than ask A* to enter the target cell.
+        /// </summary>
+        public static Position? FindWalkableApproach(
+            Position currentPosition,
+            Position targetPosition,
+            double arrivalRange,
+            Func<int, int, bool> isWalkable)
+        {
+            if (double.IsNaN(arrivalRange) || double.IsInfinity(arrivalRange) || arrivalRange <= 0)
+                throw new ArgumentOutOfRangeException(nameof(arrivalRange));
+            if (isWalkable == null)
+                throw new ArgumentNullException(nameof(isWalkable));
+
+            int searchRadius = (int)Math.Ceiling(arrivalRange);
+            Position? selected = null;
+            double selectedDistance = double.PositiveInfinity;
+            for (int x = targetPosition.intX - searchRadius;
+                 x <= targetPosition.intX + searchRadius;
+                 x++)
+            {
+                for (int y = targetPosition.intY - searchRadius;
+                     y <= targetPosition.intY + searchRadius;
+                     y++)
+                {
+                    var candidate = new Position(x + 0.5, y + 0.5, targetPosition.Z);
+                    if (Distance2D(candidate, targetPosition) > arrivalRange ||
+                        !isWalkable(x, y))
+                        continue;
+
+                    double currentDistance = Distance2D(currentPosition, candidate);
+                    if (currentDistance >= selectedDistance)
+                        continue;
+                    selected = candidate;
+                    selectedDistance = currentDistance;
+                }
+            }
+
+            return selected;
+        }
+
+        public static double Distance2D(Position first, Position second)
+        {
+            double dx = second.X - first.X;
+            double dy = second.Y - first.Y;
+            return Math.Sqrt(dx * dx + dy * dy);
         }
     }
 
@@ -208,10 +259,15 @@ namespace Perpetuum.Services.Autonomous
 
             while (_legAttempt < AutonomousWorldTravelLegPolicy.CandidateCount)
             {
-                Position approach = AutonomousWorldTravelLegPolicy.GetApproachPosition(
-                    player.CurrentPosition,
-                    TargetPosition,
-                    _targetRange);
+                Position approach = AutonomousPositionTravelPolicy.FindWalkableApproach(
+                                        player.CurrentPosition,
+                                        TargetPosition,
+                                        _targetRange,
+                                        player.IsWalkable) ??
+                                    AutonomousWorldTravelLegPolicy.GetApproachPosition(
+                                        player.CurrentPosition,
+                                        TargetPosition,
+                                        _targetRange);
                 Position candidate = AutonomousWorldTravelLegPolicy.GetCandidate(
                     player.CurrentPosition,
                     approach,
@@ -248,7 +304,9 @@ namespace Perpetuum.Services.Autonomous
                 return;
             }
 
-            double targetDistance = player.CurrentPosition.TotalDistance2D(TargetPosition);
+            double targetDistance = AutonomousPositionTravelPolicy.Distance2D(
+                player.CurrentPosition,
+                TargetPosition);
             if (AutonomousPositionTravelPolicy.HasMeaningfulProgress(
                     _bestTargetDistance,
                     targetDistance))
