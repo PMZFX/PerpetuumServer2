@@ -446,13 +446,16 @@ namespace Perpetuum.Services.Autonomous
                         ? DistanceConstants.KIOSK_USE_DISTANCE
                         : DistanceConstants.SWITCH_USE_DISTANCE)
                     : target.TargetPositionRange;
+            Position objectivePosition = structureMission
+                ? target.TargetPosition.Value.Center
+                : target.TargetPosition.Value;
             if (world.ZoneId.Value != target.ZoneId ||
-                world.Position.Value.TotalDistance2D(target.TargetPosition.Value) > stagingRange)
+                world.Position.Value.TotalDistance2D(objectivePosition) > stagingRange)
             {
                 if (!_positionTravel.TryStart(
                         context,
                         target.ZoneId,
-                        target.TargetPosition.Value,
+                        objectivePosition,
                         stagingRange,
                         options.Throttle))
                     return ReturnFromField(

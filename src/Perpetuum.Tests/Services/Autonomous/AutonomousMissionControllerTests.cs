@@ -189,6 +189,7 @@ namespace Perpetuum.Tests.Services.Autonomous
                 AutonomousMissionUpdateResult.Travelling,
                 controller.Update(context, options, TimeSpan.FromSeconds(1)));
             Assert.Equal(3.0, positionTravel.TargetRange);
+            Assert.Equal(new Position(100.5, 100.5), positionTravel.TargetPosition);
             Assert.Equal(
                 AutonomousMissionUpdateResult.Acted,
                 controller.Update(context, options, TimeSpan.FromSeconds(1)));
