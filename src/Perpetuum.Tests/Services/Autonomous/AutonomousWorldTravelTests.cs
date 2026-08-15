@@ -21,7 +21,7 @@ namespace Perpetuum.Tests.Services.Autonomous
 
             Assert.InRange(current.TotalDistance2D(candidate), 35.9, 36.1);
             Assert.True(candidate.TotalDistance2D(destination) < current.TotalDistance2D(destination));
-            Assert.True(current.TotalDistance2D(candidate) < AutonomousNavigationService.MaximumStartDistance);
+            Assert.True(current.TotalDistance2D(candidate) < AutonomousNavigationService.MaximumLocalLegDistance);
         }
 
         [Fact]
@@ -127,6 +127,121 @@ namespace Perpetuum.Tests.Services.Autonomous
                 false,
                 TimeSpan.Zero,
                 timeout));
+        }
+
+        [Fact]
+        public void PositionTravelRecognizesAnObjectiveReachedDuringALeg()
+        {
+            var target = new Position(100, 100);
+
+            Assert.True(AutonomousPositionTravelPolicy.HasArrived(
+                8,
+                new Position(102.3, 100),
+                8,
+                target,
+                2.4));
+            Assert.False(AutonomousPositionTravelPolicy.HasArrived(
+                8,
+                new Position(102.5, 100),
+                8,
+                target,
+                2.4));
+            Assert.False(AutonomousPositionTravelPolicy.HasArrived(
+                7,
+                new Position(100, 100),
+                8,
+                target,
+                2.4));
+        }
+
+        [Fact]
+        public void PositionTravelRequiresObjectiveProgressAcrossDetourLegs()
+        {
+            Assert.True(AutonomousPositionTravelPolicy.HasMeaningfulProgress(
+                double.PositiveInfinity,
+                100));
+            Assert.True(AutonomousPositionTravelPolicy.HasMeaningfulProgress(100, 99.75));
+            Assert.False(AutonomousPositionTravelPolicy.HasMeaningfulProgress(100, 99.76));
+            Assert.False(AutonomousPositionTravelPolicy.HasMeaningfulProgress(100, 105));
+            Assert.Equal(
+                TimeSpan.FromSeconds(90),
+                AutonomousPositionTravelPolicy.ObjectiveStallTimeout);
+        }
+
+        [Fact]
+        public void PositionTravelSelectsAWalkableCellInsideTheInteractionCircle()
+        {
+            var current = new Position(810.5, 948.5);
+            var target = new Position(800.5, 948.5);
+
+            Position? approach = AutonomousPositionTravelPolicy.FindWalkableApproach(
+                current,
+                target,
+                2.4,
+                (x, y) => !(x == 800 && y == 948));
+
+            Assert.True(approach.HasValue);
+            Assert.Equal(new Position(802.5, 948.5), approach.Value);
+            Assert.InRange(
+                AutonomousPositionTravelPolicy.Distance2D(approach.Value, target),
+                0,
+                2.4);
+        }
+
+        [Fact]
+        public void PositionTravelRejectsUnwalkableInteractionCells()
+        {
+            var current = new Position(810.5, 948.5);
+            var target = new Position(800.5, 948.5);
+
+            Position? approach = AutonomousPositionTravelPolicy.FindWalkableApproach(
+                current,
+                target,
+                2.4,
+                (x, y) => x == 798 && y == 948);
+
+            Assert.True(approach.HasValue);
+            Assert.Equal(new Position(798.5, 948.5), approach.Value);
+            Assert.Null(AutonomousPositionTravelPolicy.FindWalkableApproach(
+                current,
+                target,
+                2.4,
+                (x, y) => false));
+        }
+
+        [Fact]
+        public void PositionTravelUsesFractionalTargetCoordinatesForArrival()
+        {
+            var target = new Position(800.5, 948.5);
+
+            Assert.True(AutonomousPositionTravelPolicy.HasArrived(
+                0,
+                new Position(802.5, 948.5),
+                0,
+                target,
+                2.4));
+            Assert.False(AutonomousPositionTravelPolicy.HasArrived(
+                0,
+                new Position(803, 948.5),
+                0,
+                target,
+                2.4));
+        }
+
+        [Fact]
+        public void PositionTravelApproachIncludesTheNormalDestinationTolerance()
+        {
+            double approachRange = AutonomousPositionTravelPolicy.GetApproachRange(
+                2.4,
+                AutonomousPathFollower.DestinationTolerance);
+
+            Assert.Equal(1.65, approachRange, 6);
+            Position? approach = AutonomousPositionTravelPolicy.FindWalkableApproach(
+                new Position(810.5, 948.5),
+                new Position(800.5, 948.5),
+                approachRange,
+                (x, y) => true);
+            Assert.Equal(new Position(801.5, 948.5), approach);
         }
     }
 }

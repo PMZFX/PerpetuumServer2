@@ -18,6 +18,7 @@
 
   <ItemGroup>
     <ProjectReference Include="../Perpetuum/Perpetuum.csproj" />
+    <ProjectReference Include="../Perpetuum.PopulationProvisioner/Perpetuum.PopulationProvisioner.csproj" />
   </ItemGroup>
 
   <ItemGroup>

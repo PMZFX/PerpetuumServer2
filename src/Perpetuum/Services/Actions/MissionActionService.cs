@@ -1,14 +1,17 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Transactions;
 using Perpetuum.Data;
 using Perpetuum.EntityFramework;
 using Perpetuum.ExportedTypes;
+using Perpetuum.Players;
 using Perpetuum.Services.MissionEngine;
 using Perpetuum.Services.MissionEngine.MissionDataCacheObjects;
 using Perpetuum.Services.MissionEngine.MissionProcessorObjects;
 using Perpetuum.Services.MissionEngine.MissionStructures;
 using Perpetuum.Units.FieldTerminals;
+using Perpetuum.Zones;
 
 namespace Perpetuum.Services.Actions
 {
@@ -46,6 +49,42 @@ namespace Perpetuum.Services.Actions
 
         public Guid MissionGuid { get; }
         public long LocationEid { get; }
+    }
+
+    public sealed class MissionItemSupplyAction
+    {
+        public MissionItemSupplyAction(long structureEid)
+        {
+            StructureEid = structureEid;
+        }
+
+        public long StructureEid { get; }
+    }
+
+    public sealed class MissionItemSubmitAction
+    {
+        public MissionItemSubmitAction(long structureEid, long itemEid, Guid missionGuid)
+        {
+            StructureEid = structureEid;
+            ItemEid = itemEid;
+            MissionGuid = missionGuid;
+        }
+
+        public long StructureEid { get; }
+        public long ItemEid { get; }
+        public Guid MissionGuid { get; }
+    }
+
+    public sealed class MissionItemSubmitResult
+    {
+        public MissionItemSubmitResult(bool succeeded, IDictionary<string, object> containerPayload)
+        {
+            Succeeded = succeeded;
+            ContainerPayload = containerPayload ?? throw new ArgumentNullException(nameof(containerPayload));
+        }
+
+        public bool Succeeded { get; }
+        public IDictionary<string, object> ContainerPayload { get; }
     }
 
     public sealed class MissionAvailability
@@ -108,6 +147,12 @@ namespace Perpetuum.Services.Actions
         MissionStartResult Start(GameActionContext context, MissionStartAction action);
         void Deliver(GameActionContext context, MissionGuidAction action);
         void Abort(GameActionContext context, MissionGuidAction action);
+        IDictionary<string, object> UseItemSupply(
+            GameActionContext context,
+            MissionItemSupplyAction action);
+        MissionItemSubmitResult SubmitItem(
+            GameActionContext context,
+            MissionItemSubmitAction action);
     }
 
     public sealed class MissionActionService : IMissionActionService
@@ -165,6 +210,59 @@ namespace Perpetuum.Services.Actions
                         action.MissionGuid,
                         ErrorCodes.MissionAbortedByOwner);
                     scope.Complete();
+                }
+            });
+        }
+
+        public IDictionary<string, object> UseItemSupply(
+            GameActionContext context,
+            MissionItemSupplyAction action)
+        {
+            return _audit.Execute(context, "missionGetSupply", () =>
+            {
+                Validate(context, action);
+                Player player = GetPlayer(context);
+                ItemSupply itemSupply = player.Zone.GetUnitOrThrow<ItemSupply>(action.StructureEid);
+                itemSupply.Use(player);
+                return itemSupply.GetUseResult();
+            });
+        }
+
+        public MissionItemSubmitResult SubmitItem(
+            GameActionContext context,
+            MissionItemSubmitAction action)
+        {
+            return _audit.Execute(context, "kioskSubmitItem", () =>
+            {
+                Validate(context, action);
+                action.MissionGuid.ThrowIfEqual(Guid.Empty, ErrorCodes.SyntaxError);
+
+                using (var scope = Db.CreateTransaction())
+                {
+                    Player player = GetPlayer(context);
+                    Kiosk kiosk = player.Zone.GetUnit(action.StructureEid)
+                        .ThrowIfNotType<Kiosk>(ErrorCodes.ItemNotFound);
+                    kiosk.IsInRangeOf3D(player, DistanceConstants.KIOSK_USE_DISTANCE)
+                        .ThrowIfFalse(ErrorCodes.ItemOutOfRange);
+
+                    var container = player.GetContainer();
+                    container.EnlistTransaction();
+                    var item = container.GetItemOrThrow(action.ItemEid);
+                    bool succeeded = player.MissionHandler.SubmitItemToKiosk(
+                        kiosk,
+                        item,
+                        action.MissionGuid);
+                    container.Save();
+                    IDictionary<string, object> payload = container.ToDictionary();
+
+                    Transaction.Current.OnCommited(() =>
+                    {
+                        if (succeeded)
+                            kiosk.CreateSuccessBeam(player);
+                    });
+
+                    scope.Complete();
+                    return new MissionItemSubmitResult(succeeded, payload);
                 }
             });
         }
@@ -234,6 +332,12 @@ namespace Perpetuum.Services.Actions
             return _missionDataCache.GetLocationByEid(locationEid)
                 .ThrowIfNull(ErrorCodes.InvalidMissionLocation)
                 .id;
+        }
+
+        private static Player GetPlayer(GameActionContext context)
+        {
+            return context.Actor.GetPlayerRobotFromZone()
+                .ThrowIfNull(ErrorCodes.PlayerNotFound);
         }
 
         private static void Validate(GameActionContext context, object action)

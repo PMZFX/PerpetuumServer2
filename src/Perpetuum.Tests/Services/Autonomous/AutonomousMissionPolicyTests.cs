@@ -68,6 +68,33 @@ namespace Perpetuum.Tests.Services.Autonomous
             Assert.False(AutonomousMissionPolicy.IsSupported(hiddenMap));
         }
 
+        [Theory]
+        [InlineData(MissionTargetType.use_itemsupply)]
+        [InlineData(MissionTargetType.submit_item)]
+        public void MissionStructuresRequireObservedItemMapAndStructureData(MissionTargetType type)
+        {
+            var supported = new AutonomousMissionTargetSnapshot(
+                1,
+                type,
+                0,
+                true,
+                false,
+                0,
+                300,
+                2,
+                900,
+                8,
+                new Position(100, 120),
+                0);
+            var hiddenMap = Target(type, 300, 2, 900);
+
+            Assert.True(AutonomousMissionPolicy.IsStructureSupported(supported));
+            Assert.True(AutonomousMissionPolicy.IsSupported(supported));
+            Assert.True(supported.HasMapPosition);
+            Assert.False(supported.HasMapTarget);
+            Assert.False(AutonomousMissionPolicy.IsSupported(hiddenMap));
+        }
+
         [Fact]
         public void RandomMissionAvailabilityRequiresExplicitOptIn()
         {

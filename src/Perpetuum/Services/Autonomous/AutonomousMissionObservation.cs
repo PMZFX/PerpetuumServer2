@@ -55,7 +55,8 @@ namespace Perpetuum.Services.Autonomous
         public int ZoneId { get; }
         public Position? TargetPosition { get; }
         public int TargetPositionRange { get; }
-        public bool HasMapTarget => ZoneId >= 0 && TargetPosition.HasValue && TargetPositionRange > 0;
+        public bool HasMapPosition => ZoneId >= 0 && TargetPosition.HasValue;
+        public bool HasMapTarget => HasMapPosition && TargetPositionRange > 0;
     }
 
     public sealed class AutonomousMissionSnapshot

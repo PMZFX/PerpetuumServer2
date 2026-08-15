@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using Perpetuum.PathFinders;
 using Perpetuum.Players;
+using Perpetuum.Log;
 using Perpetuum.Services.Actions;
 using Perpetuum.Zones;
 using Point = SkiaSharp.SKPointI;
@@ -37,6 +38,45 @@ namespace Perpetuum.Services.Autonomous
         void Reset();
     }
 
+    public static class AutonomousNavigationPathPolicy
+    {
+        public const int SearchMargin = 48;
+        public const int MaximumPathLength = 384;
+
+        public static Point[] FindLocalPath(
+            Point start,
+            Point end,
+            int zoneWidth,
+            int zoneHeight,
+            Func<int, int, bool> isWalkable)
+        {
+            if (zoneWidth <= 0)
+                throw new ArgumentOutOfRangeException(nameof(zoneWidth));
+            if (zoneHeight <= 0)
+                throw new ArgumentOutOfRangeException(nameof(zoneHeight));
+            if (isWalkable == null)
+                throw new ArgumentNullException(nameof(isWalkable));
+
+            int minX = Math.Max(0, Math.Min(start.X, end.X) - SearchMargin);
+            int minY = Math.Max(0, Math.Min(start.Y, end.Y) - SearchMargin);
+            int maxX = Math.Min(zoneWidth - 1, Math.Max(start.X, end.X) + SearchMargin);
+            int maxY = Math.Min(zoneHeight - 1, Math.Max(start.Y, end.Y) + SearchMargin);
+
+            var finder = new AStarFinder(
+                Heuristic.Chebyshev,
+                (x, y) => x >= minX && x <= maxX &&
+                          y >= minY && y <= maxY &&
+                          isWalkable(x, y),
+                false);
+            Point[] path = finder.FindPath(start, end);
+            if (path != null && path.Length == 0 && start == end)
+                path = new[] { start };
+            return path == null || path.Length == 0 || path.Length > MaximumPathLength
+                ? null
+                : path;
+        }
+    }
+
     /// <summary>
     /// Follows adjacent A* cells by producing only player steering input. It does
     /// not move the unit directly, so the normal movement simulation remains the
@@ -45,7 +85,7 @@ namespace Perpetuum.Services.Autonomous
     public sealed class AutonomousPathFollower
     {
         private const double WaypointTolerance = 0.4;
-        private const double DestinationTolerance = 0.75;
+        public const double DestinationTolerance = 0.75;
         private static readonly TimeSpan StuckAfter = TimeSpan.FromSeconds(3);
 
         private readonly Point[] _path;
@@ -130,10 +170,9 @@ namespace Perpetuum.Services.Autonomous
 
     public sealed class AutonomousNavigationService : IAutonomousNavigationService
     {
-        public const double MaximumStartDistance = 48;
+        public const double MaximumStartDistance = 256;
+        public const double MaximumLocalLegDistance = 48;
 
-        private const int SearchMargin = 8;
-        private const int MaxPathLength = 256;
         private const int MaxReplans = 2;
 
         private readonly IMovementInputService _movementInputService;
@@ -141,6 +180,8 @@ namespace Perpetuum.Services.Autonomous
         private double _throttle;
         private int _zoneId;
         private int _replans;
+        private int _pathLength;
+        private double _requestedDistance;
         private AutonomousPathFollower _follower;
 
         public AutonomousNavigationService(IMovementInputService movementInputService)
@@ -156,14 +197,26 @@ namespace Perpetuum.Services.Autonomous
                 throw new ArgumentOutOfRangeException(nameof(throttle));
 
             Player player = context.Actor.GetPlayerRobotFromZone();
-            if (player?.Zone == null || Distance2D(player.CurrentPosition, destination) > MaximumStartDistance)
+            _requestedDistance = player == null
+                ? double.PositiveInfinity
+                : Distance2D(player.CurrentPosition, destination);
+            if (player?.Zone == null || _requestedDistance > MaximumStartDistance)
                 return false;
 
             _destination = player.Zone.FixZ(destination);
             _throttle = throttle;
             _zoneId = player.Zone.Id;
             _replans = 0;
-            return TryBuildPath(player);
+            bool started = TryBuildPath(player);
+            if (_requestedDistance > MaximumLocalLegDistance)
+            {
+                Logger.Info($"[AUTONOMOUS_NAVIGATION] event=direct_route_{(started ? "started" : "unavailable")}" +
+                            $" actor={context.Actor.Id} zone={_zoneId}" +
+                            $" from={player.CurrentPosition.ToDoubleString2D()}" +
+                            $" target={_destination.ToDoubleString2D()}" +
+                            $" distance={_requestedDistance:F2} path_cells={_pathLength}");
+            }
+            return started;
         }
 
         public AutonomousNavigationStatus Update(GameActionContext context, TimeSpan elapsed)
@@ -186,12 +239,24 @@ namespace Perpetuum.Services.Autonomous
                         return AutonomousNavigationStatus.Moving;
                 }
 
+                Logger.Info($"[AUTONOMOUS_NAVIGATION] event=route_stuck actor={context.Actor.Id}" +
+                            $" zone={_zoneId} position={player.CurrentPosition.ToDoubleString2D()}" +
+                            $" target={_destination.ToDoubleString2D()} replans={_replans}" +
+                            $" requested_distance={_requestedDistance:F2} path_cells={_pathLength}");
                 return StopWith(context, AutonomousNavigationStatus.Stuck);
             }
 
             _movementInputService.Apply(context, step.Input);
             if (step.Status == AutonomousNavigationStatus.Arrived)
+            {
+                if (_requestedDistance > MaximumLocalLegDistance)
+                {
+                    Logger.Info($"[AUTONOMOUS_NAVIGATION] event=direct_route_arrived actor={context.Actor.Id}" +
+                                $" zone={_zoneId} position={player.CurrentPosition.ToDoubleString2D()}" +
+                                $" target={_destination.ToDoubleString2D()} path_cells={_pathLength}");
+                }
                 _follower = null;
+            }
 
             return step.Status;
         }
@@ -219,17 +284,14 @@ namespace Perpetuum.Services.Autonomous
         {
             Point start = new Point(player.CurrentPosition.intX, player.CurrentPosition.intY);
             Point end = new Point(_destination.intX, _destination.intY);
-            int minX = Math.Max(0, Math.Min(start.X, end.X) - SearchMargin);
-            int minY = Math.Max(0, Math.Min(start.Y, end.Y) - SearchMargin);
-            int maxX = Math.Min(player.Zone.Size.Width - 1, Math.Max(start.X, end.X) + SearchMargin);
-            int maxY = Math.Min(player.Zone.Size.Height - 1, Math.Max(start.Y, end.Y) + SearchMargin);
-
-            var finder = new AStarFinder(Heuristic.Chebyshev, (x, y) =>
-                x >= minX && x <= maxX && y >= minY && y <= maxY && player.IsWalkable(x, y));
-            Point[] path = finder.FindPath(start, end);
-            if (path != null && path.Length == 0 && start == end)
-                path = new[] { start };
-            if (path == null || path.Length == 0 || path.Length > MaxPathLength)
+            Point[] path = AutonomousNavigationPathPolicy.FindLocalPath(
+                start,
+                end,
+                player.Zone.Size.Width,
+                player.Zone.Size.Height,
+                player.IsWalkable);
+            _pathLength = path?.Length ?? 0;
+            if (path == null)
             {
                 _follower = null;
                 return false;

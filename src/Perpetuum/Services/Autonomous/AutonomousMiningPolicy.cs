@@ -118,7 +118,7 @@ namespace Perpetuum.Services.Autonomous
                 foreach (Position waypoint in persistedRoute)
                 {
                     if (!IsFinite(waypoint) ||
-                        previous.TotalDistance2D(waypoint) > AutonomousNavigationService.MaximumStartDistance)
+                        previous.TotalDistance2D(waypoint) > AutonomousNavigationService.MaximumLocalLegDistance)
                     {
                         valid = false;
                         break;

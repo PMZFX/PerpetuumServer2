@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using Perpetuum.Services.Actions;
 using Perpetuum.Services.MissionEngine;
+using Perpetuum.Zones;
 
 namespace Perpetuum.Services.Autonomous
 {
@@ -37,7 +38,9 @@ namespace Perpetuum.Services.Autonomous
 
         public static bool IsSupported(AutonomousMissionTargetSnapshot target)
         {
-            return IsTransportSupported(target) || IsFieldSupported(target);
+            return IsTransportSupported(target) ||
+                   IsStructureSupported(target) ||
+                   IsFieldSupported(target);
         }
 
         public static bool IsTransportSupported(AutonomousMissionTargetSnapshot target)
@@ -57,6 +60,15 @@ namespace Perpetuum.Services.Autonomous
                 return true;
             return target.Type == MissionTargetType.kill_definition &&
                    target.Definition > 0 && target.RemainingQuantity > 0;
+        }
+
+        public static bool IsStructureSupported(AutonomousMissionTargetSnapshot target)
+        {
+            return target != null && target.HasMapPosition &&
+                   (target.Type == MissionTargetType.use_itemsupply ||
+                    target.Type == MissionTargetType.submit_item) &&
+                   target.Definition > 0 && target.RemainingQuantity > 0 &&
+                   target.DestinationEid > 0;
         }
     }
 
@@ -136,6 +148,8 @@ namespace Perpetuum.Services.Autonomous
         private readonly IAutonomousActorAudit _audit;
         private TimeSpan _dockedElapsed;
         private TimeSpan _retryElapsed;
+        private int _pendingStructureTargetId = -1;
+        private int _pendingStructureProgress = -1;
 
         public AutonomousMissionController(
             IMissionActionService missions,
@@ -176,6 +190,8 @@ namespace Perpetuum.Services.Autonomous
             _positionTravel.Stop(context);
             _dockedElapsed = TimeSpan.FromSeconds(options.DockedDwellSeconds);
             _retryElapsed = TimeSpan.FromSeconds(options.RetrySeconds);
+            _pendingStructureTargetId = -1;
+            _pendingStructureProgress = -1;
             LoadOrCreate(context, options);
         }
 
@@ -186,6 +202,8 @@ namespace Perpetuum.Services.Autonomous
             _combat.Stop(context);
             _dockedElapsed = TimeSpan.Zero;
             _retryElapsed = TimeSpan.Zero;
+            _pendingStructureTargetId = -1;
+            _pendingStructureProgress = -1;
         }
 
         public AutonomousMissionUpdateResult Update(
@@ -235,13 +253,17 @@ namespace Perpetuum.Services.Autonomous
                     return Wait(ref state, "mission_blocked", reason, AutonomousMissionUpdateResult.Blocked);
                 }
 
-                long observedTarget = AutonomousMissionPolicy.IsTransportSupported(target)
+                long observedTarget = AutonomousMissionPolicy.IsTransportSupported(target) ||
+                                      AutonomousMissionPolicy.IsStructureSupported(target)
                     ? target.DestinationEid
                     : target.TargetId;
-                bool returningFromCombat = state.Phase.StartsWith(
-                    "combat_returning",
-                    StringComparison.Ordinal);
-                if (state.TargetEid != observedTarget && !returningFromCombat)
+                bool returningFromField = state.Phase.StartsWith(
+                                              "combat_returning",
+                                              StringComparison.Ordinal) ||
+                                          state.Phase.StartsWith(
+                                              "mission_structure_returning",
+                                              StringComparison.Ordinal);
+                if (state.TargetEid != observedTarget && !returningFromField)
                     Write(ref state, state.WithProgress(
                         "mission_observed",
                         mission.MissionGuid,
@@ -328,6 +350,9 @@ namespace Perpetuum.Services.Autonomous
                 return LeaveDock(context, options, ref state, state.SourceEid, "travelling_to_mission_source");
             if (!DelayPassed(options.DockedDwellSeconds))
                 return AutonomousMissionUpdateResult.Waiting;
+            if (state.Phase == "waiting_for_mission" &&
+                _retryElapsed < TimeSpan.FromSeconds(options.RetrySeconds))
+                return AutonomousMissionUpdateResult.Waiting;
 
             MissionOptionsResult optionsResult = _missions.ObserveOptions(
                 context,
@@ -338,7 +363,10 @@ namespace Perpetuum.Services.Autonomous
                 state.Level,
                 options.AllowRandom);
             if (selected == null)
+            {
+                _retryElapsed = TimeSpan.Zero;
                 return Wait(ref state, "waiting_for_mission", "mission_unavailable");
+            }
             MissionStartResult started = _missions.Start(
                 context,
                 new MissionStartAction(state.Category, state.Level));
@@ -358,6 +386,7 @@ namespace Perpetuum.Services.Autonomous
             ref AutonomousMissionGoalState state,
             TimeSpan elapsed)
         {
+            bool structureMission = AutonomousMissionPolicy.IsStructureSupported(target);
             if (character.IsDocked)
             {
                 _positionTravel.Stop(context);
@@ -376,10 +405,16 @@ namespace Perpetuum.Services.Autonomous
                 }
                 if (character.DockingBaseEid != state.SourceEid)
                     return LeaveDock(context, options, ref state, state.SourceEid, "combat_returning_to_source");
-                return LeaveDock(context, options, ref state, target.TargetId, "combat_deploying");
+                return LeaveDock(
+                    context,
+                    options,
+                    ref state,
+                    structureMission ? target.DestinationEid : target.TargetId,
+                    structureMission ? "mission_structure_deploying" : "combat_deploying");
             }
 
-            if (state.Phase.StartsWith("combat_returning", StringComparison.Ordinal))
+            if (state.Phase.StartsWith("combat_returning", StringComparison.Ordinal) ||
+                state.Phase.StartsWith("mission_structure_returning", StringComparison.Ordinal))
                 return Travel(context, options, ref state, state.SourceEid, elapsed);
 
             if (_positionTravel.Status == AutonomousPositionTravelStatus.WorldTravel ||
@@ -390,7 +425,13 @@ namespace Perpetuum.Services.Autonomous
                     travelStatus == AutonomousPositionTravelStatus.SurfaceTravel)
                     return AutonomousMissionUpdateResult.Travelling;
                 if (IsTerminal(travelStatus) && travelStatus != AutonomousPositionTravelStatus.Arrived)
-                    return ReturnFromCombat(context, options, ref state, elapsed, travelStatus.ToString());
+                    return ReturnFromField(
+                        context,
+                        options,
+                        ref state,
+                        elapsed,
+                        travelStatus.ToString(),
+                        structureMission);
                 _positionTravel.Stop(context);
             }
 
@@ -400,28 +441,41 @@ namespace Perpetuum.Services.Autonomous
 
             double stagingRange = target.Type == MissionTargetType.kill_definition
                 ? Math.Max(target.TargetPositionRange, options.Pve.AcquisitionRange * 0.75)
-                : target.TargetPositionRange;
+                : structureMission
+                    ? (target.Type == MissionTargetType.submit_item
+                        ? DistanceConstants.KIOSK_USE_DISTANCE
+                        : DistanceConstants.SWITCH_USE_DISTANCE)
+                    : target.TargetPositionRange;
+            Position objectivePosition = structureMission
+                ? target.TargetPosition.Value.Center
+                : target.TargetPosition.Value;
             if (world.ZoneId.Value != target.ZoneId ||
-                world.Position.Value.TotalDistance2D(target.TargetPosition.Value) > stagingRange)
+                world.Position.Value.TotalDistance2D(objectivePosition) > stagingRange)
             {
                 if (!_positionTravel.TryStart(
                         context,
                         target.ZoneId,
-                        target.TargetPosition.Value,
+                        objectivePosition,
                         stagingRange,
                         options.Throttle))
-                    return ReturnFromCombat(
+                    return ReturnFromField(
                         context,
                         options,
                         ref state,
                         elapsed,
-                        _positionTravel.Status.ToString());
+                        _positionTravel.Status.ToString(),
+                        structureMission);
                 Write(ref state, state.WithProgress(
-                    "combat_travelling_to_objective",
+                    structureMission
+                        ? "mission_structure_travelling_to_objective"
+                        : "combat_travelling_to_objective",
                     mission.MissionGuid,
-                    target.TargetId));
+                    structureMission ? target.DestinationEid : target.TargetId));
                 return AutonomousMissionUpdateResult.Travelling;
             }
+
+            if (structureMission)
+                return UseMissionStructure(context, options, mission, target, ref state);
 
             if (target.Type == MissionTargetType.reach_position ||
                 target.Type == MissionTargetType.pop_npc)
@@ -472,16 +526,77 @@ namespace Perpetuum.Services.Autonomous
                 case AutonomousPveCombatUpdateResult.Resupply:
                 case AutonomousPveCombatUpdateResult.LossBudgetReached:
                 case AutonomousPveCombatUpdateResult.Blocked:
-                    return ReturnFromCombat(
+                    return ReturnFromField(
                         context,
                         options,
                         ref state,
                         elapsed,
-                        combat.Reason ?? combat.Result.ToString());
+                        combat.Reason ?? combat.Result.ToString(),
+                        false);
 
                 default:
                     return AutonomousMissionUpdateResult.Waiting;
             }
+        }
+
+        private AutonomousMissionUpdateResult UseMissionStructure(
+            GameActionContext context,
+            AutonomousMissionOptions options,
+            AutonomousMissionSnapshot mission,
+            AutonomousMissionTargetSnapshot target,
+            ref AutonomousMissionGoalState state)
+        {
+            if (_pendingStructureTargetId == target.TargetId &&
+                _pendingStructureProgress == target.Progress &&
+                _retryElapsed < TimeSpan.FromSeconds(options.RetrySeconds))
+                return AutonomousMissionUpdateResult.Waiting;
+
+            if (target.Type == MissionTargetType.use_itemsupply)
+            {
+                _missions.UseItemSupply(
+                    context,
+                    new MissionItemSupplyAction(target.DestinationEid));
+                _pendingStructureTargetId = target.TargetId;
+                _pendingStructureProgress = target.Progress;
+                _retryElapsed = TimeSpan.Zero;
+                Write(ref state, state.WithProgress(
+                    "mission_itemsupply_started",
+                    mission.MissionGuid,
+                    target.DestinationEid));
+                return AutonomousMissionUpdateResult.Acted;
+            }
+
+            AutonomousCargoItemSnapshot item = _cargo.Observe(context).Items
+                .Where(candidate => candidate.Definition == target.Definition && candidate.Quantity > 0)
+                .OrderBy(candidate => candidate.Eid)
+                .FirstOrDefault();
+            if (item == null)
+                return Wait(
+                    ref state,
+                    "waiting_for_mission_cargo",
+                    "mission_submit_item_missing");
+
+            MissionItemSubmitResult submitted = _missions.SubmitItem(
+                context,
+                new MissionItemSubmitAction(
+                    target.DestinationEid,
+                    item.Eid,
+                    mission.MissionGuid));
+            if (!submitted.Succeeded)
+                return Wait(
+                    ref state,
+                    "mission_structure_blocked",
+                    "mission_kiosk_rejected_item",
+                    AutonomousMissionUpdateResult.Blocked);
+
+            _pendingStructureTargetId = target.TargetId;
+            _pendingStructureProgress = target.Progress;
+            _retryElapsed = TimeSpan.Zero;
+            Write(ref state, state.WithProgress(
+                "mission_item_submitted",
+                mission.MissionGuid,
+                target.DestinationEid));
+            return AutonomousMissionUpdateResult.Acted;
         }
 
         private static AutonomousPveCombatObjective CreateCombatObjective(
@@ -502,17 +617,18 @@ namespace Perpetuum.Services.Autonomous
                 target.TargetPositionRange + options.Pve.AcquisitionRange);
         }
 
-        private AutonomousMissionUpdateResult ReturnFromCombat(
+        private AutonomousMissionUpdateResult ReturnFromField(
             GameActionContext context,
             AutonomousMissionOptions options,
             ref AutonomousMissionGoalState state,
             TimeSpan elapsed,
-            string reason)
+            string reason,
+            bool structureMission)
         {
             _positionTravel.Stop(context);
             _combat.Stop(context);
             Write(ref state, state.WithProgress(
-                "combat_returning",
+                structureMission ? "mission_structure_returning" : "combat_returning",
                 state.MissionGuid,
                 state.SourceEid,
                 reason));

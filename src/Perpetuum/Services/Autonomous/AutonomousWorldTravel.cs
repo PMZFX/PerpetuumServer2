@@ -329,7 +329,7 @@ namespace Perpetuum.Services.Autonomous
             int attempt)
         {
             if (double.IsNaN(legDistance) || double.IsInfinity(legDistance) ||
-                legDistance <= 0 || legDistance > AutonomousNavigationService.MaximumStartDistance)
+                legDistance <= 0 || legDistance > AutonomousNavigationService.MaximumLocalLegDistance)
                 throw new ArgumentOutOfRangeException(nameof(legDistance));
             if (attempt < 0 || attempt >= CandidateCount)
                 throw new ArgumentOutOfRangeException(nameof(attempt));
